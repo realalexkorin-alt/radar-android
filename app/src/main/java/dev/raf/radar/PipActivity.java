@@ -16,7 +16,7 @@ final class PipActivity {
    Store.Reading r=store.lastWidgetReading();String value=r==null||r.rub==null?"—":Integer.toString(r.rub);
    paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));paint.setTextSize(d*.43f);paint.setColor(Color.WHITE);paint.setAlpha(store.widgetCurrent(r)?255:115);
    float fit=d*.80f/Math.max(1,paint.measureText(value));if(fit<1)paint.setTextSize(paint.getTextSize()*fit);Paint.FontMetrics fm=paint.getFontMetrics();c.drawText(value,x,y-d*.04f-(fm.ascent+fm.descent)/2,paint);
-   paint.setAlpha(255);paint.setColor(lineage?Appearance.GOLD:0xFFB7BAC2);paint.setTextSize(d*.105f);paint.setTypeface(Typeface.DEFAULT);c.drawText(r==null?"—":ReadingAge.label(r.time,System.currentTimeMillis()).replace("Обновлено ","").replace(" назад",""),x,y+d*.30f,paint);
+   paint.setAlpha(255);paint.setColor(lineage?Appearance.GOLD:0xFFB7BAC2);paint.setTextSize(Math.max(getResources().getDisplayMetrics().scaledDensity*8,d*.105f));paint.setTypeface(Typeface.DEFAULT);c.drawText(r==null?"—":ReadingAge.label(r.time,System.currentTimeMillis()).replace("Обновлено ","").replace(" назад",""),x,y+d*.30f,paint);
   }
  }
 }
