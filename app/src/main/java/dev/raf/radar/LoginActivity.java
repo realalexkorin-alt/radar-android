@@ -105,7 +105,7 @@ public final class LoginActivity extends Activity {
     Diagnostics.error("yandex_auth","probe_http_error",e,e.status,-1,-1,null);
    }catch(Exception e){message="Не удалось проверить вход. Проверьте интернет и повторите попытку.";Diagnostics.error("yandex_auth","probe_failed",e,0,-1,-1,null);}
    final boolean ok=success;final String detail=message;
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;testing=false;showResult(ok,detail);Diagnostics.sendManual(this,delivery->{});});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;testing=false;showResult(ok,detail);});
   });
  }
  void showResult(boolean success,String message){
