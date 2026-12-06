@@ -222,7 +222,7 @@ public class PollPlannerTest {
   LivePollPlannerTest suite=new LivePollPlannerTest();
   suite.backgroundOnlyOwnAtTenSeconds();
   suite.mapFillsGapsWithoutStealingOwnDeadline();
-  suite.repeatedTransportFailuresBackOffOnlyBrokenPointAndResetAfterSuccess();
+  suite.repeatedFailuresKeepTenSecondCadenceWithoutBurst();
   suite.retryDelayIsBoundedAndNetworkRecoveryKeepsNormalCadence();
   suite.manualRefreshCannotAccelerateOwn();
   suite.hiddenMapExcludesSavedEvenWhenWidgetOrNotifySelectsIt();

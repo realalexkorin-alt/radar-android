@@ -162,7 +162,7 @@ final class BrowserFare {
          refreshSession(context);main.postDelayed(this,250);return;
         }
         if(retried&&http==200&&"ok".equals(kind))Diagnostics.info("yandex_browser","session_recovery_succeeded");
-        if(http==403)FareConnection.loginRequired(context);
+        if(http==403||"verification".equals(kind))FareConnection.loginRequired(context);
         if(http!=200){finish(null,http>0?new TaxiClient.ApiException(http,"verification".equals(kind)?"response_verification":"response_browser_refused"):new IOException("Не удалось получить ответ страницы"));return;}
         JSONObject data=envelope.getJSONObject("data");
         if(data.optJSONArray("service_levels")==null)throw new JSONException("service_levels");

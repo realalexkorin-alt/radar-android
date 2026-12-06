@@ -667,10 +667,10 @@ public final class MainActivity extends Activity {
     LinearLayout widget=group(body,"Виджет");
     pipToggle=switchRow(widget,"Картинка в картинке",store.prefs.getBoolean("pipEnabled",false),0,enabled->{
       if(enabled&&!PipActivity.supported(this)){toast("На этом устройстве PiP недоступен");syncWorkToggles();return;}
-      store.prefs.edit().putBoolean("pipEnabled",enabled).putBoolean("overlay",false).apply();pendingOverlay=false;if(enabled)startMonitor();syncWorkToggles();
+      store.prefs.edit().putBoolean("pipEnabled",enabled).putBoolean("overlay",false).apply();pendingOverlay=false;if(enabled&&!MonitorService.running)startMonitor();syncWorkToggles();
     });
     overlayToggle=switchRow(widget,"Виджет поверх приложений",store.prefs.getBoolean("overlay",false)&&Settings.canDrawOverlays(this),0,enabled->{
-      if(enabled){store.prefs.edit().putBoolean("pipEnabled",false).apply();pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();syncWorkToggles();
+      if(enabled){store.prefs.edit().putBoolean("pipEnabled",false).apply();pendingOverlay=true;if(MonitorService.running&&Settings.canDrawOverlays(this)){store.prefs.edit().putBoolean("overlay",true).apply();pendingOverlay=false;}else startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();syncWorkToggles();
     });
 
     switchRow(widget,"Время обновления",store.prefs.getBoolean("widgetUpdateTime",false),0,enabled->store.prefs.edit().putBoolean("widgetUpdateTime",enabled).apply());

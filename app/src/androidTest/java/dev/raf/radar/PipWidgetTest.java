@@ -8,6 +8,8 @@ public class PipWidgetTest {
  @Test public void automaticallyEntersAndSurvivesOverlayBlockingScreen()throws Exception{
   assertTrue(PipActivity.supported(c));
   try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){
+   a.onActivity(x->{x.showTab(2);x.rebuildSettings();assertEquals(3,x.navigation.getChildCount());assertTrue(x.pipToggle.isChecked());assertFalse(x.overlayToggle.isChecked());x.overlayToggle.performClick();assertTrue(store.prefs.getBoolean("overlay",false));assertFalse(store.prefs.getBoolean("pipEnabled",true));x.pipToggle.performClick();assertTrue(store.prefs.getBoolean("pipEnabled",false));assertFalse(store.prefs.getBoolean("overlay",true));assertFalse(contains(x.settingsPanel,"Диагностика"));assertFalse(contains(x.settingsPanel,"Прогнозирование"));assertFalse(contains(x.settingsPanel,"Статистика (экспериментальная)"));});
+   ScreenTest.capture("widget-mode-settings");
    ScreenTest.shell("input keyevent KEYCODE_HOME");waitPip(a);
    a.onActivity(x->{assertEquals(android.view.View.GONE,x.root.getVisibility());assertNotNull(x.pipFace);assertEquals(0,store.prefs.getLong("viewingUntil",0));});
    try(ActivityScenario<PipBlockerActivity> blocker=ActivityScenario.launch(new Intent(c,PipBlockerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))){
@@ -15,5 +17,6 @@ public class PipWidgetTest {
    }
   }
  }
+ static boolean contains(android.view.View v,String label){if(v instanceof android.widget.TextView&&label.contentEquals(((android.widget.TextView)v).getText()))return true;if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(contains(g.getChildAt(i),label))return true;}return false;}
  @Test public void stoppingMonitorClosesAutomaticPip()throws Exception{try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){ScreenTest.shell("input keyevent KEYCODE_HOME");waitPip(a);MonitorService.running=false;long end=SystemClock.elapsedRealtime()+5000;while(a.getState()!=androidx.lifecycle.Lifecycle.State.DESTROYED&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED,a.getState());}}
 }
