@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+ <application><activity android:name=".PipBlockerActivity" android:exported="false" android:taskAffinity="${applicationId}.blocker"/></application>
+</manifest>

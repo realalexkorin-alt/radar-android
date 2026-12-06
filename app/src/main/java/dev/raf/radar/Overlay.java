@@ -24,7 +24,7 @@ final class Overlay {
   private void open(boolean settings){c.startActivity(new Intent(c,MainActivity.class).putExtra("widgetSettings",settings)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
   void refresh(){
-    if(!s.prefs.getBoolean("overlay",false)||!Settings.canDrawOverlays(c)){close();return;}
+    if(PipActivity.active||!s.prefs.getBoolean("overlay",false)||!Settings.canDrawOverlays(c)){close();return;}
     if(touching)return;
     if(root==null){
       root=new LinearLayout(c);root.setOrientation(LinearLayout.VERTICAL);root.setClipToOutline(true);root.setContentDescription("Виджет радара");

@@ -41,7 +41,7 @@ public final class MonitorService extends Service implements LocationListener {
       Diagnostics.info("monitor","authorization_restored");
       tick();broadcast();
     });
-    if(key!=null&&java.util.Arrays.asList(Appearance.KEY,"scale","textScale","opacity","widgetUpdateTime","showTariff","dark","overlay","points","overlayPoint","widgetTariffs").contains(key))
+    if(key!=null&&java.util.Arrays.asList(Appearance.KEY,"scale","textScale","opacity","pipWindowActive","widgetUpdateTime","showTariff","dark","overlay","points","overlayPoint","widgetTariffs").contains(key))
       new Handler(Looper.getMainLooper()).post(()->{if(overlay!=null)overlay.refresh();});
     if(key!=null&&java.util.Arrays.asList("points","widgetTariffs","overlayPoint","overlay").contains(key)&&queue!=null)
       if(!queue.isShutdown())queue.execute(()->{tick();});
