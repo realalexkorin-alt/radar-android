@@ -654,6 +654,11 @@ public final class MainActivity extends Activity {
         .setMessage("Надбавки Эконома на карте и в компактном виджете. Сохраняйте удобные точки и следите за изменениями рядом.\n\nНадбавки расчётные — сверяйте с Яндекс Про.\n© OpenStreetMap contributors")
         .setPositiveButton("Понятно",null).show());
     LinearLayout widget=group(body,"Виджет");
+    settingAction(widget,"Картинка в картинке (эксперимент)",()->{
+      if(!PipActivity.supported(this)){toast("На этом устройстве PiP недоступен");return;}
+      if(!MonitorService.running){toast("Сначала включите мониторинг");return;}
+      startActivity(new Intent(this,PipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    });
     overlayToggle=switchRow(widget,"Виджет поверх приложений",store.prefs.getBoolean("overlay",false)&&Settings.canDrawOverlays(this),0,enabled->{
       if(enabled){pendingOverlay=true;startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();
     });
