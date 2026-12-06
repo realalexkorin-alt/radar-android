@@ -1,7 +1,7 @@
 name: PiP widget verification
 on:
   push:
-    branches: ['codex/pip-widget-069']
+    branches: ['codex/widget-modes-070']
 permissions:
   contents: read
 jobs:

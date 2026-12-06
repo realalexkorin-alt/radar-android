@@ -26,8 +26,12 @@ final class FareConnection {
   if(remaining(c)==0)edit.remove("fareRateUntil").remove("fareRateFailures");
   edit.apply();
  }
- static boolean needsLogin(Context c){return prefs(c).getBoolean("yandexNeedsLogin",false);}
- static void loginRequired(Context c){prefs(c).edit().putBoolean("yandexNeedsLogin",true).apply();Diagnostics.once("yandex_auth","login_required",true);}
+ static boolean needsLogin(Context c){
+  android.content.SharedPreferences p=prefs(c);
+  if(!p.getBoolean("sessionRecovery70",false))p.edit().putBoolean("sessionRecovery70",true).putBoolean("yandexNeedsLogin",false).apply();
+  return p.getBoolean("yandexNeedsLogin",false);
+ }
+ static void loginRequired(Context c){needsLogin(c);prefs(c).edit().putBoolean("yandexNeedsLogin",true).apply();Diagnostics.once("yandex_auth","login_required",true);}
  static void manualLogin(Context c){prefs(c).edit().putBoolean("yandexNeedsLogin",false).apply();}
  static TaxiClient.ApiException rateError(Context c){return new TaxiClient.ApiException(429,"response_rate_limit",remaining(c));}
  static String issue(Context c,Store s){

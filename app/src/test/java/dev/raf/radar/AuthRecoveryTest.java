@@ -5,9 +5,9 @@ public class AuthRecoveryTest {
  @Test public void renewsOnlyOneUnauthorizedAttempt(){
   AuthRecovery r=new AuthRecovery();
   assertTrue(r.begin(401,"refused",false,0));
-  assertFalse(r.begin(401,"refused",true,300000));
-  assertFalse(r.begin(401,"refused",false,299999));
-  assertTrue(r.begin(401,"refused",false,300000));
+  assertFalse(r.begin(401,"refused",true,10000));
+  assertFalse(r.begin(401,"refused",false,9999));
+  assertTrue(r.begin(401,"refused",false,10000));
  }
  @Test public void neverRetriesVerificationOrOtherFailures(){
   AuthRecovery r=new AuthRecovery();

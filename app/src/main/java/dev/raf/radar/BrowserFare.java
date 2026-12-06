@@ -135,7 +135,7 @@ final class BrowserFare {
        Map<String,String> active=YandexSession.headers(context);
        if(active.isEmpty()){
         if(budgetMs>5000&&!retried&&recovery.begin(401,"refused",false,SystemClock.elapsedRealtime())){retried=true;started=false;refreshSession(context);main.postDelayed(this,250);return;}
-        FareConnection.loginRequired(context);finish(null,new TaxiClient.ApiException(401,"response_login_required"));return;
+        finish(null,new java.io.IOException("session_context_unavailable"));return;
        }
        used=active;
        JSONObject currentBody=new JSONObject(body.toString());
@@ -154,7 +154,7 @@ final class BrowserFare {
         int http=nativeHttp.resolve(envelope.optInt("http",0),attemptAt);if(http==429){FareConnection.limited(context,envelope.optString("retryAfter",null));finish(null,FareConnection.rateError(context));return;}if(http==401&&"network".equals(kind))kind="refused";Diagnostics.detail("yandex_browser","fetch_result","requestId",diagnosticId,"http",http,"kind",envelope.optString("kind"),"stage",envelope.optString("stage"),"rttMs",envelope.optLong("durationMs",0),"requestBytes",envelope.optLong("requestBytes",0),"responseBytes",envelope.optLong("responseBytes",0));
         String detail=java.util.Arrays.asList("ok","verification","refused","timeout","network","invalid_json","schema","too_large","empty","invalid_response").contains(kind)?kind:"invalid_response";
         Diagnostics.record("yandex_browser","fare_"+("ok".equals(kind)?"received":detail),http==200?"info":"error",null,http,-1,-1,null);
-        if(http==401||http==403)YandexSession.rejected(context,used);
+        if(http==403||"verification".equals(kind))YandexSession.rejected(context,used);
         if(budgetMs>5000&&recovery.begin(http,kind,retried,SystemClock.elapsedRealtime())&&!context.getSharedPreferences("radar",0).getBoolean("yandexRemoved",false)){
          retried=true;fareInFlight=false;owner.evaluateJavascript(FareScript.clear(key),null);
          started=false;attemptDeadline=SystemClock.elapsedRealtime()+35000;
@@ -162,7 +162,7 @@ final class BrowserFare {
          refreshSession(context);main.postDelayed(this,250);return;
         }
         if(retried&&http==200&&"ok".equals(kind))Diagnostics.info("yandex_browser","session_recovery_succeeded");
-        if(http==401||http==403)FareConnection.loginRequired(context);
+        if(http==403||"verification".equals(kind))FareConnection.loginRequired(context);
         if(http!=200){finish(null,http>0?new TaxiClient.ApiException(http,"verification".equals(kind)?"response_verification":"response_browser_refused"):new IOException("Не удалось получить ответ страницы"));return;}
         JSONObject data=envelope.getJSONObject("data");
         if(data.optJSONArray("service_levels")==null)throw new JSONException("service_levels");

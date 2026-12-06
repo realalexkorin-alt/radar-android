@@ -44,10 +44,10 @@ public class ConnectionRecoveryTest {
   assertNotNull(worker.submit(()->BrowserFare.fetch(c,new org.json.JSONObject(),Collections.emptyMap())).get(15,TimeUnit.SECONDS));
   assertEquals(0,FareConnection.remaining(c));assertEquals(0,store.prefs.getInt("fareRateFailures",0));assertEquals(1,loads.get());assertFalse(FareConnection.needsLogin(c));
  }
- @Test public void failedAuthRecoversOnceThenRequiresExplicitLogin()throws Exception{
+ @Test public void failedAuthRecoversOnceAndNextPollNeedsNoManualLogin()throws Exception{
   java.util.concurrent.atomic.AtomicInteger loads=fixture(true);
   try{worker.submit(()->BrowserFare.fetch(c,new org.json.JSONObject(),Collections.emptyMap())).get(40,TimeUnit.SECONDS);fail();}catch(ExecutionException expected){assertEquals(401,((TaxiClient.ApiException)expected.getCause()).status);}
-  assertEquals(2,loads.get());assertTrue(FareConnection.needsLogin(c));
+  assertEquals(2,loads.get());assertFalse(FareConnection.needsLogin(c));
   try{worker.submit(()->BrowserFare.fetch(c,new org.json.JSONObject(),Collections.emptyMap())).get(3,TimeUnit.SECONDS);fail();}catch(ExecutionException expected){assertEquals(401,((TaxiClient.ApiException)expected.getCause()).status);}
   assertEquals(2,loads.get());
  }

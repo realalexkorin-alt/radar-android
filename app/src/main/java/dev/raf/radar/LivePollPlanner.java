@@ -18,10 +18,6 @@ final class LivePollPlanner {
  synchronized void expedite(String id){} // manual actions cannot bypass the ten-second deadline
  synchronized void succeeded(String id){retryAt.remove(id);failures.remove(id);}
  synchronized long failed(String id,int http,long now){
-  if(http==0||http>=500){
-   int count=Math.min(4,failures.getOrDefault(id,0)+1);failures.put(id,count);
-   long delay=Math.min(60000,INTERVAL*(1L<<(count-1)));retryAt.put(id,now+delay);return delay;
-  }
   return Math.max(0,("me".equals(id)?ownDue:mapDue)-now);
  }
  synchronized void backoff(long now,long delay){}

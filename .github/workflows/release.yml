@@ -40,7 +40,7 @@ jobs:
           tag="v$version"
           test -z "$REQUESTED_TAG" || test "$REQUESTED_TAG" = "$tag"
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            test "$tag" = "v0.1.69-alpha"
+            test "$tag" = "v0.1.70-alpha"
             test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$(git rev-parse HEAD)"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then echo "publish=false" >> "$GITHUB_OUTPUT"; else echo "publish=true" >> "$GITHUB_OUTPUT"; fi
