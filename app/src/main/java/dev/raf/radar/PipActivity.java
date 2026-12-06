@@ -12,8 +12,7 @@ final class PipActivity {
   FareView(Context c,Store s){super(c);store=s;setContentDescription("Надбавка и время обновления");}
   @Override protected void onDraw(Canvas c){
    float w=getWidth(),h=getHeight(),d=Math.min(w,h)*.94f,x=w/2,y=h/2;boolean lineage=Appearance.lineage(getContext());
-   c.drawColor(lineage?0xFF051620:0xFF202225);paint.setAlpha(255);paint.setColor(lineage?0xFF0C364E:0xFF0C0D0F);c.drawCircle(x,y,d/2,paint);
-   if(lineage){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(d*.012f);paint.setColor(Appearance.GOLD);c.drawCircle(x,y,d/2-d*.015f,paint);paint.setStyle(Paint.Style.FILL);}
+   c.drawColor(lineage?0xFF071F2D:0xFF0C0D0F);
    Store.Reading r=store.lastWidgetReading();String value=r==null||r.rub==null?"—":Integer.toString(r.rub);
    paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));paint.setTextSize(d*.43f);paint.setColor(Color.WHITE);paint.setAlpha(store.widgetCurrent(r)?255:115);
    float fit=d*.80f/Math.max(1,paint.measureText(value));if(fit<1)paint.setTextSize(paint.getTextSize()*fit);Paint.FontMetrics fm=paint.getFontMetrics();c.drawText(value,x,y-d*.04f-(fm.ascent+fm.descent)/2,paint);
