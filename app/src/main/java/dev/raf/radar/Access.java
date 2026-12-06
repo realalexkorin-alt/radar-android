@@ -30,7 +30,7 @@ final class Access {
   static String missing(Context c) {
     if (!location(c)) return "Точная геопозиция";
     if (!notifications(c)) return "Уведомления";
-    if (!Settings.canDrawOverlays(c)) return "Поверх других приложений";
+    if (!c.getSharedPreferences("radar",0).getBoolean("pipEnabled",false) && !Settings.canDrawOverlays(c)) return "Поверх других приложений";
     if (!c.getPackageManager().canRequestPackageInstalls()) return "Установка обновлений";
     return null;
   }
