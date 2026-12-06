@@ -135,7 +135,7 @@ final class BrowserFare {
        Map<String,String> active=YandexSession.headers(context);
        if(active.isEmpty()){
         if(budgetMs>5000&&!retried&&recovery.begin(401,"refused",false,SystemClock.elapsedRealtime())){retried=true;started=false;refreshSession(context);main.postDelayed(this,250);return;}
-        FareConnection.loginRequired(context);finish(null,new TaxiClient.ApiException(401,"response_login_required"));return;
+        finish(null,new java.io.IOException("session_context_unavailable"));return;
        }
        used=active;
        JSONObject currentBody=new JSONObject(body.toString());
@@ -162,7 +162,7 @@ final class BrowserFare {
          refreshSession(context);main.postDelayed(this,250);return;
         }
         if(retried&&http==200&&"ok".equals(kind))Diagnostics.info("yandex_browser","session_recovery_succeeded");
-        if(http==401||http==403)FareConnection.loginRequired(context);
+        if(http==403)FareConnection.loginRequired(context);
         if(http!=200){finish(null,http>0?new TaxiClient.ApiException(http,"verification".equals(kind)?"response_verification":"response_browser_refused"):new IOException("Не удалось получить ответ страницы"));return;}
         JSONObject data=envelope.getJSONObject("data");
         if(data.optJSONArray("service_levels")==null)throw new JSONException("service_levels");

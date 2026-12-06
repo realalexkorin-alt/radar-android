@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
   SenseLogo senseLogo;LinearLayout classicBrand,mapTitle;TextView mapLoading;int senseHeight;
   LineageLogo lineageLogo;
   boolean senseStartPending,senseCommandPending,senseDesired;int senseClickRevision;
-  RadarUi.Toggle monitorToggle,overlayToggle;
+  RadarUi.Toggle monitorToggle,overlayToggle,pipToggle;
   final BroadcastReceiver monitorState=new BroadcastReceiver(){public void onReceive(Context c,Intent i){if("dev.raf.radar.PEERS".equals(i.getAction())){friends=PresenceClient.cached(store);peers=new ArrayList<>(friends);renderFriends();}refreshCards();}};
   int fg,bg,surface,muted,currentTab;
   LinearLayout root,cards,mapPanel,pointsPanel,settingsPanel,navigation;
@@ -48,9 +48,19 @@ public final class MainActivity extends Activity {
   static final String[] TARIFF_IDS={"econom"};
   final Runnable refreshLoop=new Runnable(){public void run(){if(resumed){updateViewing();mapGps.start();refreshCards();refreshPeers();refreshFriends(false);if(currentTab==3&&statisticsPanel!=null)statisticsPanel.visible();handler.postDelayed(this,5000);}}};
 
+  boolean internalNavigation;
+  @Override public void startActivityForResult(Intent intent,int code,Bundle options){internalNavigation=true;super.startActivityForResult(intent,code,options);}
+  PipActivity.FareView pipFace;
+  final Runnable pipTick=new Runnable(){public void run(){if(!PipActivity.active)return;if(!MonitorService.running){finish();return;}if(pipFace!=null)pipFace.invalidate();handler.postDelayed(this,1000);}};
+  @Override protected void onUserLeaveHint(){super.onUserLeaveHint();if(internalNavigation||!store.prefs.getBoolean("pipEnabled",false)||!MonitorService.running||!PipActivity.supported(this)||isFinishing()||isInPictureInPictureMode())return;
+    FrameLayout content=findViewById(android.R.id.content);pipFace=new PipActivity.FareView(this,store);content.addView(pipFace,new FrameLayout.LayoutParams(-1,-1));root.setVisibility(View.GONE);
+    try{if(!enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(1,1)).build()))restorePip();}catch(RuntimeException e){restorePip();toast("Разрешите картинку в картинке в настройках Android");}
+  }
+  void restorePip(){PipActivity.active=false;if(store!=null)store.prefs.edit().putBoolean("pipWindowActive",false).apply();handler.removeCallbacks(pipTick);if(pipFace!=null){if(pipFace.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)pipFace.getParent()).removeView(pipFace);pipFace=null;}if(root!=null)root.setVisibility(View.VISIBLE);}
+  @Override public void onPictureInPictureModeChanged(boolean pip,android.content.res.Configuration config){super.onPictureInPictureModeChanged(pip,config);if(pip){PipActivity.active=true;store.prefs.edit().putBoolean("pipWindowActive",true).apply();handler.post(pipTick);}else restorePip();}
   @Override public void onCreate(Bundle saved) {
     setTheme(Appearance.lineage(this)?R.style.AppThemeLineage:R.style.AppThemeDark);
-    super.onCreate(saved);MapLibre.getInstance(this);store=new Store(this);access=new Access(this,store);
+    super.onCreate(saved);MapLibre.getInstance(this);store=new Store(this);store.prefs.edit().putBoolean("experimentalStatistics",false).putBoolean("forecast",false).apply();DiagnosticMode.set(this,false);access=new Access(this,store);
     mapGps=new MapGps(this,store,this::refreshMarkers);friends=PresenceClient.cached(store);peers=new ArrayList<>(friends);
     startupSoundPending = saved == null;
     if(saved!=null){startAfterAccess=saved.getBoolean("startAfterAccess");pendingOverlay=saved.getBoolean("pendingOverlay");}
@@ -60,7 +70,7 @@ public final class MainActivity extends Activity {
     if(saved==null&&store.prefs.getBoolean("autoUpdate",true))handler.postDelayed(()->Updates.checkAutomatic(this,store),1200);
   }
   @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);openRequestedSettings(intent);}
-  private void openRequestedSettings(Intent intent){if(intent.getBooleanExtra("openDiagnostics",false)){intent.removeExtra("openDiagnostics");handler.post(()->{if(!isFinishing()){showTab(2);Diagnostics.ui(this);}});}if(intent.getBooleanExtra("openFriends",false)){intent.removeExtra("openFriends");handler.post(()->{if(!isFinishing()&&AccountClient.active(store)){showTab(0);showFriends();}});}if(intent.getBooleanExtra("widgetSettings",false)){intent.removeExtra("widgetSettings");handler.post(()->{if(!isFinishing())settings();});}}
+  private void openRequestedSettings(Intent intent){if(intent.getBooleanExtra("openDiagnostics",false)){intent.removeExtra("openDiagnostics");}if(intent.getBooleanExtra("openFriends",false)){intent.removeExtra("openFriends");handler.post(()->{if(!isFinishing()&&AccountClient.active(store)){showTab(0);showFriends();}});}if(intent.getBooleanExtra("widgetSettings",false)){intent.removeExtra("widgetSettings");handler.post(()->{if(!isFinishing())settings();});}}
   int dp(float n){return RadarUi.dp(this,n);}
   TextView text(String value,int size,int color){return RadarUi.text(this,value,size,color,false);}
   GradientDrawable shape(int color,int radius){return RadarUi.shape(this,color,radius,0);}
@@ -359,7 +369,7 @@ public final class MainActivity extends Activity {
     int revision=++senseClickRevision;
     senseDesired=senseCommandPending?!senseDesired:!(MonitorService.running||startAfterAccess);
     senseCommandPending=true;
-    if(senseDesired){senseStartPending=true;pendingOverlay=true;startMonitor();}
+    if(senseDesired){senseStartPending=true;pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}
     else{
       boolean submitted=(senseStartPending&&!startAfterAccess)||MonitorService.running;
       senseStartPending=false;startAfterAccess=false;pendingOverlay=false;
@@ -372,7 +382,7 @@ public final class MainActivity extends Activity {
     handler.postDelayed(()->{if(revision==senseClickRevision&&!MonitorService.running&&!startAfterAccess){if(senseDesired&&Appearance.lineage(this))lineageLogo.failure();senseStartPending=false;senseCommandPending=false;}},1500);
   }
   void toggleMonitor(){
-    if(MonitorService.running||startAfterAccess)stopMonitor();else{pendingOverlay=true;startMonitor();}
+    if(MonitorService.running||startAfterAccess)stopMonitor();else{pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}
   }
   void stopMonitor(){store.prefs.edit().putBoolean("diagMonitorExpected",false).apply();Diagnostics.info("monitor","user_stop");startAfterAccess=false;pendingOverlay=false;store.prefs.edit().putBoolean("overlay",false).apply();stopService(new Intent(this,MonitorService.class));handler.postDelayed(this::refreshCards,200);}
   boolean syncingToggles;
@@ -380,6 +390,7 @@ public final class MainActivity extends Activity {
     syncingToggles=true;
     if(monitorToggle!=null)monitorToggle.setChecked(MonitorService.running);
     if(overlayToggle!=null)overlayToggle.setChecked(store.prefs.getBoolean("overlay",false)&&Settings.canDrawOverlays(this));
+    if(pipToggle!=null)pipToggle.setChecked(store.prefs.getBoolean("pipEnabled",false));
     syncingToggles=false;
   }
   void hidePreview(){if(pointSheet!=null)mapFrame.removeView(pointSheet);if(pointDismiss!=null)mapFrame.removeView(pointDismiss);pointDismiss=null;pointSheet=null;preview=null;previewValue=null;}
@@ -654,13 +665,12 @@ public final class MainActivity extends Activity {
         .setMessage("Надбавки Эконома на карте и в компактном виджете. Сохраняйте удобные точки и следите за изменениями рядом.\n\nНадбавки расчётные — сверяйте с Яндекс Про.\n© OpenStreetMap contributors")
         .setPositiveButton("Понятно",null).show());
     LinearLayout widget=group(body,"Виджет");
-    settingAction(widget,"Картинка в картинке (эксперимент)",()->{
-      if(!PipActivity.supported(this)){toast("На этом устройстве PiP недоступен");return;}
-      if(!MonitorService.running){toast("Сначала включите мониторинг");return;}
-      startActivity(new Intent(this,PipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    pipToggle=switchRow(widget,"Картинка в картинке",store.prefs.getBoolean("pipEnabled",false),0,enabled->{
+      if(enabled&&!PipActivity.supported(this)){toast("На этом устройстве PiP недоступен");syncWorkToggles();return;}
+      store.prefs.edit().putBoolean("pipEnabled",enabled).putBoolean("overlay",false).apply();pendingOverlay=false;if(enabled)startMonitor();syncWorkToggles();
     });
     overlayToggle=switchRow(widget,"Виджет поверх приложений",store.prefs.getBoolean("overlay",false)&&Settings.canDrawOverlays(this),0,enabled->{
-      if(enabled){pendingOverlay=true;startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();
+      if(enabled){store.prefs.edit().putBoolean("pipEnabled",false).apply();pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();syncWorkToggles();
     });
 
     switchRow(widget,"Время обновления",store.prefs.getBoolean("widgetUpdateTime",false),0,enabled->store.prefs.edit().putBoolean("widgetUpdateTime",enabled).apply());
@@ -671,8 +681,6 @@ public final class MainActivity extends Activity {
     sizeSlider(controls,"Прозрачность","opacity",20,100);
     LinearLayout more=group(body,"Дополнительно");
     settingAction(more,"Темы",this::themes);
-    switchRow(more,"Статистика (экспериментальная)",store.prefs.getBoolean("experimentalStatistics",false),0,enabled->{store.prefs.edit().putBoolean("experimentalStatistics",enabled).apply();if(!enabled&&currentTab==3)showTab(2);rebuildNavigation();});
-    switchRow(more,"Прогнозирование",store.prefs.getBoolean("forecast",false),0,enabled->{store.prefs.edit().putBoolean("forecast",enabled).apply();refreshCards();});
     switchRow(more,"Время обновления точек",store.prefs.getBoolean("mapPointUpdateTime",false),0,enabled->{store.prefs.edit().putBoolean("mapPointUpdateTime",enabled).apply();refreshCards();});
     switchRow(more,"Делиться местоположением",store.prefs.getBoolean("shareLocation",false),0,enabled->{
       store.prefs.edit().putBoolean("shareLocation",enabled).apply();PresenceClient.sharingChanged(this);
@@ -682,12 +690,6 @@ public final class MainActivity extends Activity {
     LinearLayout updates=group(body,"Обновление");
     switchRow(updates,"Автоматическая проверка",store.prefs.getBoolean("autoUpdate",true),0,enabled->store.prefs.edit().putBoolean("autoUpdate",enabled).apply());
     settingAction(updates,"Проверить обновления",()->Updates.check(this,store));
-    LinearLayout diagnostic=group(body,"Диагностика");
-    switchRow(diagnostic,"Режим диагностики",store.prefs.getBoolean(DiagnosticMode.KEY,false),0,enabled->{DiagnosticMode.set(this,enabled);if(enabled&&!Access.notifications(this))toast("Разрешите уведомления в настройках Android");});
-    TextView explanation=text("Подробный журнал за 24 часа и уведомления о сбоях. Отправка по кнопке. При заполнении журнала удаляются самые старые события; число пропусков входит в отчёт.",12,muted);diagnostic.addView(explanation);
-    settingAction(diagnostic,"Состояние диагностики",()->Diagnostics.ui(this));
-    settingAction(diagnostic,"Журнал диагностики",()->Diagnostics.journalUi(this));
-    settingAction(diagnostic,"Отправить диагностику",()->Diagnostics.sendManual(this));
     return body;
   }
   LinearLayout group(LinearLayout body,String title){
@@ -741,7 +743,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onResume() {
-    super.onResume();
+    super.onResume();internalNavigation=false;
     Diagnostics.foreground=true;Diagnostics.worker.execute(Diagnostics::check);
     mapView.onResume();
     resumed = true;if(currentTab==2)rebuildSettings();syncBrandLogo();syncScreenAwake();PresenceClient.reconcile(this);PresenceClient.screen(this,true);
@@ -779,6 +781,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    restorePip();
     startupSound.stop();
     mapGps.stop();
     if(nameDialog!=null)nameDialog.dismiss();if(friendsDialog!=null)friendsDialog.dismiss();

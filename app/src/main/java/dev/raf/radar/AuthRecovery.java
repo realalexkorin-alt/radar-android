@@ -4,7 +4,7 @@ final class AuthRecovery {
  private long last=-1;
  synchronized boolean begin(int http,String kind,boolean retried,long now){
   if(http!=401||!"refused".equals(kind)||retried)return false;
-  if(last>=0&&now-last<300000)return false;
+  if(last>=0&&now-last<10000)return false;
   last=now;return true;
  }
 }
