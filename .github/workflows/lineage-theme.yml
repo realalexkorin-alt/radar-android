@@ -1,7 +1,7 @@
 name: Lineage 2 appearance
 on:
   push:
-    branches: ['codex/lineage-theme']
+    branches: ['codex/lineage-theme', 'codex/lineage-atlas-polish']
   workflow_dispatch:
 concurrency:
   group: radar-lineage-theme-${{ github.ref }}
@@ -26,7 +26,7 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - run: chmod +x gradlew && ./gradlew :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -46,10 +46,11 @@ jobs:
             if [ ${{ matrix.api }} -ge 33 ]; then adb shell pm grant dev.raf.radar android.permission.POST_NOTIFICATIONS; fi
             adb shell appops set dev.raf.radar SYSTEM_ALERT_WINDOW allow
             adb shell appops set dev.raf.radar REQUEST_INSTALL_PACKAGES allow
+            adb shell appops set dev.raf.radar REQUEST_INSTALL_PACKAGES allow
             adb shell am force-stop com.android.launcher3 || true
-            adb shell am instrument -w -r -e class dev.raf.radar.AppearanceTest dev.raf.radar.test/androidx.test.runner.AndroidJUnitRunner | tee logo-smoke.txt
+            adb shell am instrument -w -r -e class dev.raf.radar.AppearanceTest,dev.raf.radar.LineageAtlasTest dev.raf.radar.test/androidx.test.runner.AndroidJUnitRunner | tee logo-smoke.txt
             adb pull /sdcard/Pictures/RadarSmoke ./screens || true
-            grep -q 'OK (2 tests)' logo-smoke.txt
+            grep -q 'OK (4 tests)' logo-smoke.txt
       - run: cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" apksigner.jar
       - uses: actions/upload-artifact@v4
         if: always()
@@ -60,3 +61,8 @@ jobs:
             logo-smoke.txt
             screens/
             apksigner.jar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lineage-atlas-screens-${{ matrix.api }}
+          path: screens/lineage-atlas-*.png

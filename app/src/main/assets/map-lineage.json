@@ -14,7 +14,7 @@
       "id": "background",
       "type": "background",
       "paint": {
-        "background-color": "#D1C8A6"
+        "background-color": "#BFB391"
       }
     },
     {
@@ -24,7 +24,7 @@
       "source-layer": "land",
       "minzoom": 0,
       "paint": {
-        "fill-color": "#B7B491"
+        "fill-color": "#ADA884"
       }
     },
     {
@@ -34,7 +34,7 @@
       "source-layer": "sites",
       "minzoom": 0,
       "paint": {
-        "fill-color": "#ACAE88"
+        "fill-color": "#9FA27D"
       }
     },
     {
@@ -44,7 +44,7 @@
       "source-layer": "ocean",
       "minzoom": 0,
       "paint": {
-        "fill-color": "#788F8C"
+        "fill-color": "#688488"
       }
     },
     {
@@ -54,7 +54,7 @@
       "source-layer": "water_polygons",
       "minzoom": 0,
       "paint": {
-        "fill-color": "#829B98"
+        "fill-color": "#739296"
       }
     },
     {
@@ -68,7 +68,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#718C8B",
+        "line-color": "#5C7C82",
         "line-width": 2
       }
     },
@@ -79,8 +79,8 @@
       "source-layer": "buildings",
       "minzoom": 13,
       "paint": {
-        "fill-color": "#9B947D",
-        "fill-outline-color": "#7C7964"
+        "fill-color": "#A39880",
+        "fill-outline-color": "#82775E"
       }
     },
     {
@@ -94,7 +94,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#827C60",
+        "line-color": "#736651",
         "line-width": {
           "stops": [
             [
@@ -124,7 +124,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#E9DCAC",
+        "line-color": "#E3D8B4",
         "line-width": {
           "stops": [
             [
@@ -154,7 +154,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#BE9C54",
+        "line-color": "#C9A359",
         "line-width": {
           "stops": [
             [
@@ -207,8 +207,8 @@
         "visibility": "none"
       },
       "paint": {
-        "text-color": "#393D30",
-        "text-halo-color": "#E6DAB5",
+        "text-color": "#30291E",
+        "text-halo-color": "#EDDFC0",
         "text-halo-width": 1.6
       }
     },
@@ -233,13 +233,13 @@
         "text-font": [
           "Open Sans Semibold"
         ],
-        "text-size": 11,
+        "text-size": 12,
         "symbol-placement": "line",
         "text-max-width": 10
       },
       "paint": {
-        "text-color": "#393D30",
-        "text-halo-color": "#E6DAB5",
+        "text-color": "#30291E",
+        "text-halo-color": "#EDDFC0",
         "text-halo-width": 1.6
       }
     }

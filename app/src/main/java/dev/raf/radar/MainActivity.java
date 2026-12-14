@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
   AlertDialog nameDialog,friendsDialog,accountDialog;LinearLayout friendsRows;List<PresenceClient.Peer> friends=new ArrayList<>();RadarUi.RefreshIcon friendsRefreshIcon;boolean directoryError;boolean directoryPending;
   private static final int LOCATE_PERMISSION=53;
   private final Paint peoplePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final LineageMapLabel lineageLabels=new LineageMapLabel();
 
   final StartupSound startupSound = new StartupSound();
   boolean startupSoundPending;
@@ -126,6 +127,7 @@ public final class MainActivity extends Activity {
     pointOverlay=new View(this){@Override protected void onDraw(Canvas c){
       if(map==null)return;
       String own=PresenceClient.ownId(store);
+      boolean atlas=Appearance.lineage(MainActivity.this);
       if(peerBitmap==null)peerBitmap=locationIcon(false,true);
       if(offlinePeerBitmap==null)offlinePeerBitmap=locationIcon(false,false);
       if(nearbyPeerBitmap==null)nearbyPeerBitmap=nearbyPeerIcon();
@@ -144,13 +146,21 @@ public final class MainActivity extends Activity {
         Bitmap peerIcon=!live?offlinePeerBitmap:near?nearbyPeerBitmap:peerBitmap;
         if(live)drawAccuracy(c,xy,peer.lat,peer.accuracy,0x24AB45FF);
         c.drawBitmap(peerIcon,xy.x-peerIcon.getWidth()/2f,xy.y-peerIcon.getHeight()/2f,null);
-        drawPersonLabel(c,xy,peer.name,peer.positionStatus(now),near);
+        String caption=peer.positionStatus(now);
+        if(atlas)lineageLabels.draw(c,xy,peer.name,caption,near,
+            live?LineageAtlasPalette.FRIEND:LineageAtlasPalette.STALE,getResources().getDisplayMetrics().density);
+        else drawPersonLabel(c,xy,peer.name,caption,near);
       }
       for(Point p:store.points()){
         LatLng location=pointLocation(p);if(location==null)continue;
         PointF xy=map.getProjection().toScreenLocation(location);Bitmap icon=pointBitmaps.get(p.id);
         if(icon!=null){PointF label=labelPosition(p,xy,icon);if(!p.dynamic){Paint pin=new Paint(Paint.ANTI_ALIAS_FLAG);pin.setColor(0xB3FFFFFF);pin.setStrokeWidth(dp(1));float edgeY=label.y+(xy.y>=label.y?1:-1)*icon.getHeight()/2f;c.drawLine(xy.x,xy.y,label.x,edgeY,pin);c.drawCircle(xy.x,xy.y,dp(3),pin);}peoplePaint.setAlpha(p.dynamic&&!ownFresh?120:255);c.drawBitmap(icon,label.x-icon.getWidth()/2f,label.y-icon.getHeight()/2f,peoplePaint);peoplePaint.setAlpha(255);}
-        if(p.dynamic)drawPersonLabel(c,xy,store.prefs.getString("profileName",""),ownFresh?null:"GPS устарел",false);
+        if(p.dynamic){
+          String name=store.prefs.getString("profileName",""),caption=ownFresh?null:"GPS устарел";
+          if(atlas)lineageLabels.draw(c,xy,name.isEmpty()?"Вы":name,caption,false,
+              ownFresh?LineageAtlasPalette.OWN:LineageAtlasPalette.STALE,getResources().getDisplayMetrics().density);
+          else drawPersonLabel(c,xy,name,caption,false);
+        }
       }
     }};pointOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     mapFrame.addView(pointOverlay,new FrameLayout.LayoutParams(-1,-1));
@@ -243,11 +253,13 @@ public final class MainActivity extends Activity {
     if(pro!=null)pro.active(MonitorService.running);
     syncBrandLogo();
     syncWorkToggles();FriendUi.badge(this);
-    if(state!=null){state.setText(MonitorService.running?"Мониторинг включён":"Мониторинг выключен");state.setTextColor(MonitorService.running?0xFF99D641:muted);}
+    if(state!=null){state.setText(MonitorService.running?"Мониторинг включён":"Мониторинг выключен");state.setTextColor(Appearance.lineage(this)?(MonitorService.running?LineageAtlasPalette.ON:LineageAtlasPalette.OFF):(MonitorService.running?0xFF99D641:muted));}
     cards.removeAllViews();
     for(Point p:store.points()){
       if(p.dynamic)continue;
+      boolean atlas=Appearance.lineage(this);
       LinearLayout line=row();line.setMinimumHeight(dp(76));
+      if(atlas){line.setPadding(dp(13),0,dp(9),0);line.setBackground(Appearance.frame(this,false));}
       View dot=new View(this);dot.setBackground(shape(p.dynamic?0xFF69AEFF:RadarUi.tariffColor(p.tariffs.isEmpty()?"econom":p.tariffs.get(0)),20));LinearLayout.LayoutParams dotParams=new LinearLayout.LayoutParams(dp(12),dp(12));dotParams.rightMargin=dp(12);line.addView(dot,dotParams);
       LinearLayout labels=column();TextView name=RadarUi.text(this,p.name,15,fg,true);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
       TextView address=text(pointAddress(p),12,muted);address.setMaxLines(1);address.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(5);labels.addView(address,ap);
@@ -261,7 +273,12 @@ public final class MainActivity extends Activity {
         refreshCards();
       });
       line.addView(toggle,new LinearLayout.LayoutParams(dp(52),dp(48)));
-      cards.addView(line);View divider=new View(this);divider.setBackgroundColor(dark?0xFF23252A:0xFFE0E2E6);cards.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+      if(atlas){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);cards.addView(line,lp);
+      }else{
+        cards.addView(line);View divider=new View(this);divider.setBackgroundColor(dark?0xFF23252A:0xFFE0E2E6);
+        cards.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+      }
     }
     refreshMarkers();if(preview!=null)updatePreviewValue();
   }
@@ -331,26 +348,36 @@ public final class MainActivity extends Activity {
       paint.setColor(color);paint.setTextAlign(Paint.Align.CENTER);float valueCenter=width/2f;paint.setTextSize(dp(12));
       canvas.drawText(RadarUi.value(reading),valueCenter,top+dp(20),paint);
     }
-    paint.setTextSize(dp(9));paint.setColor(0xB3FFFFFF);paint.setTextAlign(Paint.Align.CENTER);if(showAge)canvas.drawText(age,width/2f,ageTop+dp(13),paint);
+    paint.setTextSize(dp(9));paint.setTextAlign(Paint.Align.CENTER);
+    if(showAge){
+      if(Appearance.lineage(this)){
+        paint.setColor(LineageAtlasPalette.PLATE);
+        canvas.drawRoundRect(dp(2),ageTop-dp(1),width-dp(2),ageTop+dp(18),dp(6),dp(6),paint);
+        paint.setColor(LineageAtlasPalette.SUBTEXT);
+      }else paint.setColor(0xB3FFFFFF);
+      canvas.drawText(age,width/2f,ageTop+dp(13),paint);
+    }
     return bitmap;
   }
   Bitmap locationIcon(boolean own,boolean fresh){
-    int size=dp(56),color=own?0xFFFFCC45:fresh?0xFFAB45FF:0xFF92969F;
+    boolean atlas=Appearance.lineage(this);
+    int size=dp(56),color=atlas?(fresh?(own?LineageAtlasPalette.OWN:LineageAtlasPalette.FRIEND):LineageAtlasPalette.STALE)
+        :(own?0xFFFFCC45:fresh?0xFFAB45FF:0xFF92969F);
     Bitmap icon=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(icon);
     Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);float center=size/2f;
     paint.setShader(new RadialGradient(center,center,dp(25),new int[]{Color.argb(fresh?110:35,Color.red(color),Color.green(color),Color.blue(color)),Color.TRANSPARENT},null,Shader.TileMode.CLAMP));
     canvas.drawCircle(center,center,dp(25),paint);paint.setShader(null);
-    paint.setColor(0xFF17191F);canvas.drawCircle(center,center,dp(8),paint);
+    paint.setColor(0xFF17191F);canvas.drawCircle(center,center,dp(atlas?10:8),paint);
     paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(color);paint.setAlpha(fresh?255:100);canvas.drawCircle(center,center,dp(8),paint);
     paint.setStyle(Paint.Style.FILL);
-    if(Appearance.lineage(this)){Path gem=new Path();float radius=dp(own?6:5);gem.moveTo(center,center-radius);gem.lineTo(center+radius,center);gem.lineTo(center,center+radius);gem.lineTo(center-radius,center);gem.close();canvas.drawPath(gem,paint);
+    if(atlas){paint.setAlpha(255);Path gem=new Path();float radius=dp(own?6:5);gem.moveTo(center,center-radius);gem.lineTo(center+radius,center);gem.lineTo(center,center+radius);gem.lineTo(center-radius,center);gem.close();canvas.drawPath(gem,paint);
       if(own){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));for(int i=0;i<4;i++){double a=i*Math.PI/2;canvas.drawLine(center+(float)Math.cos(a)*dp(11),center+(float)Math.sin(a)*dp(11),center+(float)Math.cos(a)*dp(15),center+(float)Math.sin(a)*dp(15),paint);}paint.setStyle(Paint.Style.FILL);}}
     else canvas.drawCircle(center,center,dp(4),paint);return icon;
   }
   Bitmap nearbyPeerIcon(){
     Bitmap icon=locationIcon(false,true);Canvas canvas=new Canvas(icon);
     Paint ring=new Paint(Paint.ANTI_ALIAS_FLAG);ring.setStyle(Paint.Style.STROKE);
-    ring.setStrokeWidth(dp(3));ring.setColor(0xFFAB45FF);
+    ring.setStrokeWidth(dp(3));ring.setColor(Appearance.lineage(this)?LineageAtlasPalette.FRIEND:0xFFAB45FF);
     canvas.drawCircle(icon.getWidth()/2f,icon.getHeight()/2f,dp(15),ring);return icon;
   }
   private PresenceClient.Peer friendAt(PointF hit){
@@ -434,16 +461,23 @@ public final class MainActivity extends Activity {
     long now=System.currentTimeMillis();
     for(PresenceClient.Peer p:friends){
       if(p.id.equals(own)||!p.retained())continue;count++;
-      LinearLayout line=row();line.setPadding(dp(20),dp(12),dp(20),dp(12));line.setMinimumHeight(dp(56));
-      LinearLayout details=column();details.addView(text(p.name+" · ID "+p.id,14,fg));
+      boolean atlas=Appearance.lineage(this),live=p.liveOnMap(now);
+      LinearLayout line=row();line.setPadding(dp(atlas?13:20),dp(12),dp(atlas?13:20),dp(12));line.setMinimumHeight(dp(atlas?64:56));
+      LinearLayout details=column();details.addView(text(p.name+" · ID "+p.id,atlas?15:14,fg));
       String status=p.status()+" · "+p.positionStatus(now);
-      details.addView(text(status,11,muted));
+      details.addView(text(status,atlas?12:11,atlas?LineageAtlasPalette.SUBTEXT:muted));
       line.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-      View dot=new View(this);dot.setBackground(shape(p.liveOnMap(now)?0xFFAB45FF:0xFF777B85,12));
+      View dot=new View(this);dot.setBackground(shape(atlas?(live?LineageAtlasPalette.FRIEND:LineageAtlasPalette.STALE)
+          :(live?0xFFAB45FF:0xFF777B85),12));
       line.addView(dot,new LinearLayout.LayoutParams(dp(10),dp(10)));
       line.setContentDescription(p.name+", "+status);line.setFocusable(true);
       line.setOnLongClickListener(v->{FriendUi.remove(this,p);return true;});
-      line.setOnClickListener(v->showWithFriend(p));friendsRows.addView(line);
+      line.setOnClickListener(v->showWithFriend(p));
+      if(atlas){
+        line.setBackground(Appearance.frame(this,false));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(12),0,dp(12),dp(6));
+        friendsRows.addView(line,lp);
+      }else friendsRows.addView(line);
     }
     if(count>0){TextView hint=text("Удерживайте друга в списке, чтобы удалить",10,muted);pad(hint,20,8);friendsRows.addView(hint);}
     if(directoryError){TextView retry=text("Не удалось обновить · повторить",12,muted);pad(retry,20,12);retry.setOnClickListener(v->refreshFriends());friendsRows.addView(retry);}
@@ -703,7 +737,7 @@ public final class MainActivity extends Activity {
       View previewLogo=fantasy?new LineageLogo(this):new SenseLogo(this);previewLogo.setClickable(false);previewLogo.setFocusable(false);previewLogo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       card.addView(previewLogo,new LinearLayout.LayoutParams(dp(76),dp(84)));LinearLayout labels=column();labels.setPadding(dp(12),0,0,0);
       TextView title=text(names[i]+(chosen?" · выбрана":""),16,fantasy?Appearance.GOLD:Color.WHITE);labels.addView(title);
-      TextView subtitle=text(fantasy?"Пергамент, металл и кристаллы\nБез звуков в этом патче":"Привычное оформление\nПрежние звуки",12,fantasy?Appearance.MUTED:0xFFB4B8C0);subtitle.setPadding(0,dp(8),0,0);labels.addView(subtitle);
+      TextView subtitle=text(fantasy?"Приглушённый пергамент и металл\nЗолото — вы, аметист — друг":"Привычное оформление\nПрежние звуки",12,fantasy?Appearance.MUTED:0xFFB4B8C0);subtitle.setPadding(0,dp(8),0,0);labels.addView(subtitle);
       card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));card.setContentDescription("Тема "+names[i]+(chosen?", выбрана":""));card.setFocusable(true);card.setOnClickListener(v->{dialog.dismiss();selectTheme(id);});
       // The entire preview is one accessible target; decorative children never intercept taps.
       previewLogo.setOnTouchListener((v,e)->false);previewLogo.setEnabled(false);
@@ -727,7 +761,7 @@ public final class MainActivity extends Activity {
     // Center both children on the same axis, even when the status is wider than the emblem.
     if(mapTitle!=null)mapTitle.setGravity(fantasy?Gravity.CENTER_HORIZONTAL:Gravity.START);
     state.setGravity(fantasy?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
-    if(fantasy){state.setBackground(Appearance.frame(this,false));state.setPadding(dp(9),dp(7),dp(9),dp(7));}
+    if(fantasy){state.setBackground(Appearance.frame(this,false));state.setPadding(dp(12),dp(7),dp(12),dp(7));}
     else{state.setBackground(null);state.setPadding(0,dp(8),dp(4),dp(10));}
   }
   LinearLayout settingsContents(){
