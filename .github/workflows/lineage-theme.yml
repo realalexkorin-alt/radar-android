@@ -27,6 +27,7 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest
+      - run: ./gradlew --stop
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -38,7 +39,10 @@ jobs:
           profile: pixel_7
           arch: x86_64
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -memory 3072 -no-snapshot -noaudio -no-boot-anim
           script: |
+            adb shell wm size 720x1600
+            adb shell wm density 300
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant dev.raf.radar android.permission.ACCESS_COARSE_LOCATION
@@ -50,6 +54,9 @@ jobs:
             adb shell am instrument -w -r -e class dev.raf.radar.AppearanceTest,dev.raf.radar.LineageAtlasTest dev.raf.radar.test/androidx.test.runner.AndroidJUnitRunner | tee logo-smoke.txt
             adb pull /sdcard/Pictures/RadarSmoke ./screens || true
             grep -q 'OK (5 tests)' logo-smoke.txt
+      - name: Emulator host diagnostics
+        if: failure()
+        run: sudo dmesg -T | tail -100
       - run: cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" apksigner.jar
       - uses: actions/upload-artifact@v4
         if: always()
