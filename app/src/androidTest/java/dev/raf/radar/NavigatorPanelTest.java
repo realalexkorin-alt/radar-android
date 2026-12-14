@@ -48,7 +48,7 @@ public class NavigatorPanelTest {
         scenario.onActivity(a->{
           a.selectTheme(Appearance.LINEAGE);
           assertEquals(View.VISIBLE,a.navigatorBar.getVisibility());
-          assertEquals(View.VISIBLE,a.lineageLogo.getVisibility());
+          assertEquals(View.GONE,a.lineageLogo.getVisibility());assertEquals(View.GONE,a.mapTitle.getVisibility());
           assertFalse(a.lineageLogo.isClickable());
           assertTrue(a.navigatorAction.getBackground() instanceof Appearance.MetalFrame);
           assertEquals("Запустить",a.navigatorAction.getText().toString());

@@ -262,7 +262,7 @@ public final class MainActivity extends Activity {
     if(lineage)navigatorBar.setBackground(Appearance.frame(this,false));
     else navigatorBar.setBackgroundColor(0xFF121315);
     navigatorBar.setPadding(dp(16),dp(8),dp(12),dp(8));
-    mapTitle.setVisibility(lineage?View.VISIBLE:View.GONE);
+    mapTitle.setVisibility(View.GONE);
     state.setVisibility(View.GONE);
     syncBrandLogo();renderNavigator();
   }
@@ -299,13 +299,13 @@ public final class MainActivity extends Activity {
     if(MonitorService.running==senseDesired)senseCommandPending=false;
     classicBrand.setVisibility(View.GONE);
     senseLogo.setVisibility(View.GONE);
-    lineageLogo.setVisibility(fantasy?View.VISIBLE:View.GONE);
-    lineageLogo.state(MonitorService.running,resumed&&currentTab==0&&fantasy);
+    lineageLogo.setVisibility(View.GONE);
+    lineageLogo.state(false,false);
     brandLogo.experimental(false);brandLogo.active(MonitorService.running);brandLogo.motionAllowed(false);
     if(pro!=null){pro.experimental(false);pro.motionAllowed(false);pro.setEnabled(!experimental);pro.setClickable(!experimental);}
     senseLogo.state(MonitorService.running,false);
     if(mapTitle!=null&&mapTitle.getLayoutParams() instanceof FrameLayout.LayoutParams){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapTitle.getLayoutParams();int left=dp(experimental?8:20),top=dp(experimental?8:18);if(lp.leftMargin!=left||lp.topMargin!=top){lp.leftMargin=left;lp.topMargin=top;mapTitle.setLayoutParams(lp);}}
-    if(mapLoading!=null){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapLoading.getLayoutParams();int top=dp(fantasy?senseHeight+65:18);if(lp.topMargin!=top){lp.topMargin=top;mapLoading.setLayoutParams(lp);}}
+    if(mapLoading!=null){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapLoading.getLayoutParams();int top=dp(18);if(lp.topMargin!=top){lp.topMargin=top;mapLoading.setLayoutParams(lp);}}
   }
   @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(store!=null)updateViewing();}
   void updateViewing(){store.prefs.edit().putLong("viewingUntil",resumed&&hasWindowFocus()&&currentTab==0?System.currentTimeMillis()+15000:0).apply();}
@@ -560,7 +560,7 @@ public final class MainActivity extends Activity {
       catch(Exception e){senseCommandPending=false;toast("Не удалось выключить: "+e.getMessage());}
       handler.postDelayed(this::refreshCards,200);
     }
-    handler.postDelayed(()->{if(revision==senseClickRevision&&!MonitorService.running&&!startAfterAccess){if(senseDesired&&Appearance.lineage(this))lineageLogo.failure();senseStartPending=false;senseCommandPending=false;renderNavigator();}},1500);
+    handler.postDelayed(()->{if(revision==senseClickRevision&&!MonitorService.running&&!startAfterAccess){senseStartPending=false;senseCommandPending=false;renderNavigator();}},1500);
   }
   void toggleMonitor(){
     if(MonitorService.running||startAfterAccess)stopMonitor();else{pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}

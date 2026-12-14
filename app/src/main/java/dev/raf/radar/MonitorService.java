@@ -17,6 +17,8 @@ public final class MonitorService extends Service implements LocationListener {
   private Overlay overlay;
   private TrafficSource traffic;
   static final int MONITOR_NOTIFICATION_ID=1;
+  static final int LOCK_SCREEN_NOTIFICATION_ID=2;
+  static final String LOCK_SCREEN_CHANNEL="monitor_lock_screen";
   private static final String MONITOR_CHANNEL="monitor";
   private NotificationManager notifications;
   private String lastLockScreenLine;
@@ -104,8 +106,7 @@ public final class MonitorService extends Service implements LocationListener {
     notifications=getSystemService(NotificationManager.class);
     notifications.createNotificationChannel(new NotificationChannel(MONITOR_CHANNEL,"Мониторинг",NotificationManager.IMPORTANCE_LOW));
     notifications.createNotificationChannel(new NotificationChannel("alerts","Надбавки",NotificationManager.IMPORTANCE_DEFAULT));
-    lastLockScreenLine=currentLockScreenLine();
-    startForeground(MONITOR_NOTIFICATION_ID,monitorNotification(lastLockScreenLine));
+    startForeground(MONITOR_NOTIFICATION_ID,monitorNotification());
     running = true;
     store.prefs.edit().putBoolean("diagMonitorExpected",true).putLong("diagMonitorSince",System.currentTimeMillis()).putLong("diagTickAt",System.currentTimeMillis()).apply();
     Diagnostics.info("monitor","started");
@@ -141,13 +142,13 @@ public final class MonitorService extends Service implements LocationListener {
     return LockScreenLine.format(reading==null?null:reading.rub,store.widgetCurrent(reading),TrafficSource.score());
   }
 
-  private Notification monitorNotification(String line) {
+  private Notification monitorNotification() {
     Intent stop=new Intent(this,MonitorService.class).setAction("stop");
     Notification.Builder builder=new Notification.Builder(this,MONITOR_CHANNEL)
         .setSmallIcon(R.drawable.ic_radar)
         .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-        .setVisibility(line==null?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC)
-        .setContentTitle(line==null?"Sense PRO · мониторинг включён":line)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setContentTitle("Sense PRO · мониторинг включён")
         .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE))
         .addAction(new Notification.Action.Builder(null,"Остановить",
             PendingIntent.getService(this,0,stop,PendingIntent.FLAG_IMMUTABLE)).build());
@@ -155,12 +156,30 @@ public final class MonitorService extends Service implements LocationListener {
     return builder.build();
   }
 
+  private Notification lockScreenNotification(String line) {
+    NotificationChannel channel=new NotificationChannel(LOCK_SCREEN_CHANNEL,
+        "Экран блокировки",NotificationManager.IMPORTANCE_DEFAULT);
+    channel.setSound(null,null);
+    channel.enableVibration(false);
+    channel.setShowBadge(false);
+    channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+    notifications.createNotificationChannel(channel);
+    return new Notification.Builder(this,LOCK_SCREEN_CHANNEL)
+        .setSmallIcon(R.drawable.ic_radar)
+        .setContentTitle(line)
+        .setOnlyAlertOnce(true).setShowWhen(false)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
+        .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE))
+        .build();
+  }
+
   private void refreshLockScreenNotification() {
     cueHandler.removeCallbacks(lockScreenRefresh);
     if(!running||stopping||store==null)return;
     String line=currentLockScreenLine();
     if(!Objects.equals(lastLockScreenLine,line)){
-      notifications.notify(MONITOR_NOTIFICATION_ID,monitorNotification(line));
+      if(line==null)notifications.cancel(LOCK_SCREEN_NOTIFICATION_ID);
+      else notifications.notify(LOCK_SCREEN_NOTIFICATION_ID,lockScreenNotification(line));
       lastLockScreenLine=line;
     }
     // Clear stale values even when the network is down or no location callback arrives.
@@ -382,7 +401,10 @@ public final class MonitorService extends Service implements LocationListener {
     if(store!=null&&store.prefs.getBoolean("diagMonitorExpected",false))Diagnostics.error("monitor","unexpected_stop",null,0,-1,-1,null);
     else Diagnostics.info("monitor","stopped");
     stopping=true;running = false;cueHandler.removeCallbacksAndMessages(null);
-    if(notifications!=null)stopForeground(STOP_FOREGROUND_REMOVE);
+    if(notifications!=null){
+      notifications.cancel(LOCK_SCREEN_NOTIFICATION_ID);
+      stopForeground(STOP_FOREGROUND_REMOVE);
+    }
     for(CancellationSignal signal:currentFixes)signal.cancel();currentFixes.clear();
     if(networkRegistered)try{connectivity.unregisterNetworkCallback(networkCallback);}
     catch(IllegalArgumentException alreadyRemoved){/* callback no longer registered */}

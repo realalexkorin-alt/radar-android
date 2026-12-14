@@ -25,7 +25,7 @@ public class AppearanceTest {
       InstrumentationRegistry.getInstrumentation().getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
       ScreenTest.capture("lineage-settings");
       final org.maplibre.android.maps.MapView[] original={null};final String[] points={null};final boolean[] running={false};
-      scenario.onActivity(a->{original[0]=a.mapView;points[0]=a.store.prefs.getString("points","");running[0]=MonitorService.running;a.showTab(0);assertEquals(View.VISIBLE,a.lineageLogo.getVisibility());assertEquals(View.GONE,a.senseLogo.getVisibility());});ScreenTest.capture("lineage-map");
+      scenario.onActivity(a->{original[0]=a.mapView;points[0]=a.store.prefs.getString("points","");running[0]=MonitorService.running;a.showTab(0);assertEquals(View.GONE,a.lineageLogo.getVisibility());assertEquals(View.GONE,a.mapTitle.getVisibility());assertEquals(View.GONE,a.senseLogo.getVisibility());});ScreenTest.capture("lineage-map");
       scenario.onActivity(a->{a.selectTheme(Appearance.STANDARD);assertSame(original[0],a.mapView);assertEquals(points[0],a.store.prefs.getString("points",""));assertEquals(running[0],MonitorService.running);assertTrue(Appearance.sounds(a));assertEquals(View.GONE,a.lineageLogo.getVisibility());assertFalse(a.lineageLogo.animationRunning());});ScreenTest.capture("standard-restored");
       scenario.onActivity(a->a.selectTheme(Appearance.LINEAGE));scenario.recreate();scenario.onActivity(a->{assertTrue(Appearance.lineage(a));assertTrue(Appearance.sounds(a));a.showTab(2);assertFalse(a.lineageLogo.animationRunning());});
     }finally{AccountClient.transport=AccountClient::request;AccountClient.clear(s);}
