@@ -1,0 +1,6 @@
+<resources>
+    <color name="sense_brand_black">#101113</color>
+    <style name="SenseLaunchTheme" parent="AppThemeDark">
+        <item name="android:windowBackground">@color/sense_brand_black</item>
+    </style>
+</resources>

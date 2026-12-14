@@ -1,0 +1,7 @@
+<resources>
+    <style name="SenseLaunchTheme" parent="AppThemeDark">
+        <item name="android:windowBackground">@color/sense_brand_black</item>
+        <item name="android:windowSplashScreenBackground">@color/sense_brand_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/sense_brand</item>
+    </style>
+</resources>
