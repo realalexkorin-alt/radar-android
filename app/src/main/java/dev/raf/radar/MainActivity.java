@@ -34,8 +34,6 @@ public final class MainActivity extends Activity {
   RadarLogo pro, brandLogo;
   SenseLogo senseLogo;LinearLayout classicBrand,mapTitle;TextView mapLoading;int senseHeight;
   LineageLogo lineageLogo;
-  LinearLayout interludeHud, mapTools;
-  TextView interludeMeter;
   boolean senseStartPending,senseCommandPending,senseDesired;int senseClickRevision;
   RadarUi.Toggle monitorToggle,overlayToggle,pipToggle;
   final BroadcastReceiver monitorState=new BroadcastReceiver(){public void onReceive(Context c,Intent i){if("dev.raf.radar.PEERS".equals(i.getAction())){friends=PresenceClient.cached(store);peers=new ArrayList<>(friends);renderFriends();}refreshCards();}};
@@ -81,29 +79,15 @@ public final class MainActivity extends Activity {
   LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
   LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
   void pad(View v,int horizontal,int vertical){v.setPadding(dp(horizontal),dp(vertical),dp(horizontal),dp(vertical));}
-  TextView heading(String value,int size){TextView t=RadarUi.text(this,value,size,fg,true);t.setTag(R.id.theme_heading,true);if(Appearance.lineage(this)){t.setTextColor(Appearance.GOLD);}return t;}
+  TextView heading(String value,int size){TextView t=RadarUi.text(this,value,size,fg,true);t.setTag(R.id.theme_heading,true);if(Appearance.lineage(this)){t.setTypeface(Typeface.create("serif",Typeface.BOLD));t.setTextColor(Appearance.GOLD);}return t;}
   View iconButton(String icon,String description,Runnable action){
     FrameLayout frame=new FrameLayout(this);RadarUi.touch(frame,surface,15,dark?0xFF303238:0xFFE1E3E7);
     ImageView image=RadarUi.icon(this,icon,fg,24);FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER);frame.addView(image,params);
-    frame.setTag(R.id.theme_icon,icon);
-    styleMapShortcut(frame);
     frame.setContentDescription(description);frame.setFocusable(true);frame.setOnClickListener(v->action.run());return frame;
   }
-  void styleMapShortcut(FrameLayout frame){
-    ImageView image=(ImageView)frame.getChildAt(0);
-    String key=(String)frame.getTag(R.id.theme_icon);
-    if(Appearance.lineage(this)){
-      frame.setBackground(InterludeChrome.of(this,InterludeChrome.Role.SLOT));
-      image.setImageDrawable(new InterludeIcon(key));
-    }else image.setImageDrawable(new RadarUi.Icon(key,fg));
-  }
-  TextView interludeTitle(String value){
-    TextView title=text(value,14,fg);InterludeChrome.title(title);return title;
-  }
-  AlertDialog.Builder window(String title){
-    AlertDialog.Builder b=new AlertDialog.Builder(this);
-    if(Appearance.lineage(this))return b.setCustomTitle(interludeTitle(title));
-    return b.setTitle(title);
+  AlertDialog.Builder themedWindow(String title){
+    AlertDialog.Builder builder=new AlertDialog.Builder(this);
+    return Appearance.lineage(this)?builder.setCustomTitle(Appearance.windowTitle(this,title)):builder.setTitle(title);
   }
   TextView primary(String value,boolean yellow,Runnable action){TextView t=text(value,14,Appearance.lineage(this)?Appearance.TEXT:yellow?Color.BLACK:fg);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));t.setGravity(Gravity.CENTER);t.setMinHeight(dp(48));RadarUi.touch(t,yellow?RadarUi.YELLOW:(dark?0xFF383C43:0xFFE1E3E7),14,0);t.setOnClickListener(v->{AppSounds.ui(this,AppSounds.Event.CLICK);action.run();});return t;}
 
@@ -197,21 +181,11 @@ public final class MainActivity extends Activity {
     senseLogo.setVisibility(View.VISIBLE);
     classicBrand.setVisibility(View.GONE);
     logoFrame.addView(senseLogo,new FrameLayout.LayoutParams(dp(senseWidth),dp(senseHeight)));title.addView(logoFrame);
-    interludeHud=column();
-    interludeHud.setBackground(Appearance.frame(this,false));pad(interludeHud,3,3);
-    TextView hudTitle=interludeTitle("Sense PRO");interludeHud.addView(hudTitle,new LinearLayout.LayoutParams(-1,-2));
-    LinearLayout hudBody=row();hudBody.setMinimumHeight(dp(48));pad(hudBody,4,0);
-    lineageLogo=new LineageLogo(this);lineageLogo.setClickable(false);lineageLogo.setFocusable(false);
-    lineageLogo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    hudBody.addView(lineageLogo,new LinearLayout.LayoutParams(dp(35),dp(43)));
-    interludeMeter=text("",12,Appearance.TEXT);interludeMeter.setGravity(Gravity.CENTER_VERTICAL);pad(interludeMeter,7,5);
-    interludeMeter.setBackground(InterludeChrome.of(this,InterludeChrome.Role.METER));
-    hudBody.addView(interludeMeter,new LinearLayout.LayoutParams(0,-2,1));
-    interludeHud.addView(hudBody,new LinearLayout.LayoutParams(-1,-2));title.addView(interludeHud,new LinearLayout.LayoutParams(dp(190),-2));
-    interludeHud.setFocusable(true);interludeHud.setOnClickListener(v->toggleSenseMonitor());
+    lineageLogo=new LineageLogo(this);lineageLogo.setOnClickListener(v->toggleSenseMonitor());
+    logoFrame.addView(lineageLogo,new FrameLayout.LayoutParams(dp(senseWidth),dp(senseWidth*LineageLogo.HEIGHT/LineageLogo.WIDTH)));
     state=text("Мониторинг выключен",10,muted);state.setPadding(0,dp(8),dp(4),dp(10));state.setContentDescription("Состояние мониторинга");title.addView(state);
     FrameLayout.LayoutParams tl=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);tl.setMargins(dp(20),dp(18),dp(78),0);mapFrame.addView(title,tl);
-    LinearLayout tools=column();mapTools=tools;String[] icons={"search","locate","person"},names={"Поиск точки","Моя геопозиция","Друзья"};Runnable[] actions={this::addPoint,this::locate,this::showFriends};
+    LinearLayout tools=column();String[] icons={"search","locate","person"},names={"Поиск точки","Моя геопозиция","Друзья"};Runnable[] actions={this::addPoint,this::locate,this::showFriends};
     for(int i=0;i<icons.length;i++){View button=iconButton(icons[i],names[i],actions[i]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));lp.bottomMargin=dp(8);tools.addView(button,lp);if(i==2&&button instanceof FrameLayout){friendBadge=text("",9,Color.WHITE);friendBadge.setGravity(Gravity.CENTER);friendBadge.setBackground(shape(0xFFAB45FF,10));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.TOP|Gravity.END);((FrameLayout)button).addView(friendBadge,bp);FriendUi.badge(this);}}
     FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);tp.setMargins(0,dp(16),dp(16),0);mapFrame.addView(tools,tp);
     TextView loading=text("Загрузка карты…",12,fg);mapLoading=loading;pad(loading,12,8);loading.setBackground(shape(surface,12));FrameLayout.LayoutParams ll=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);ll.topMargin=dp(130);mapFrame.addView(loading,ll);
@@ -241,19 +215,13 @@ public final class MainActivity extends Activity {
   }
   void buildPoints(){
     pointsPanel=column();pages.addView(pointsPanel,new FrameLayout.LayoutParams(-1,-1));
-    LinearLayout header=row();header.setPadding(dp(20),dp(20),dp(16),dp(20));header.addView(Appearance.lineage(this)?interludeTitle("Мои точки"):heading("Мои точки",24),new LinearLayout.LayoutParams(0,-2,1));
-    View plus=iconButton("plus","Добавить точку",this::addPoint);if(!Appearance.lineage(this)){RadarUi.touch(plus,RadarUi.YELLOW,12,0);((ImageView)((FrameLayout)plus).getChildAt(0)).setImageDrawable(new RadarUi.Icon("plus",Color.BLACK));}header.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));pointsPanel.addView(header);
+    LinearLayout header=row();header.setPadding(dp(20),dp(20),dp(16),dp(20));header.addView(heading("Мои точки",24),new LinearLayout.LayoutParams(0,-2,1));
+    View plus=iconButton("plus","Добавить точку",this::addPoint);RadarUi.touch(plus,RadarUi.YELLOW,12,0);((ImageView)((FrameLayout)plus).getChildAt(0)).setImageDrawable(new RadarUi.Icon("plus",Appearance.lineage(this)?Appearance.TEXT:Color.BLACK));header.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));pointsPanel.addView(header);
     ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);cards=column();cards.setPadding(dp(20),0,dp(16),dp(16));scroll.addView(cards);pointsPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   }
   void buildSettings(){settingsPanel=column();pages.addView(settingsPanel,new FrameLayout.LayoutParams(-1,-1));
-    TextView title=heading("Настройки",24);title.setPadding(dp(20),dp(24),dp(20),dp(20));settingsPanel.addView(title);themeSettingsHeader();
+    TextView title=heading("Настройки",24);title.setPadding(dp(20),dp(24),dp(20),dp(20));settingsPanel.addView(title);
     ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);LinearLayout body=settingsContents();scroll.addView(body);settingsPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));}
-  private void themeSettingsHeader(){
-    if(settingsPanel==null||settingsPanel.getChildCount()==0)return;
-    TextView title=(TextView)settingsPanel.getChildAt(0);boolean classic=Appearance.lineage(this);
-    if(classic){InterludeChrome.title(title);title.setTextSize(15);}
-    else{title.setBackground(null);title.setTextSize(24);title.setTextColor(fg);title.setPadding(dp(20),dp(24),dp(20),dp(20));}
-  }
   void showTab(int tab){
     if(resumed&&tab!=currentTab)AppSounds.ui(this,tab==0?AppSounds.Event.TAB_MAP:tab==1?AppSounds.Event.TAB_POINTS:AppSounds.Event.MENU_OPEN);
     currentTab=Math.max(0,Math.min(2,tab));mapPanel.setVisibility(currentTab==0?View.VISIBLE:View.GONE);pointsPanel.setVisibility(currentTab==1?View.VISIBLE:View.GONE);settingsPanel.setVisibility(currentTab==2?View.VISIBLE:View.GONE);
@@ -273,7 +241,6 @@ public final class MainActivity extends Activity {
     classicBrand.setVisibility(fantasy||experimental?View.GONE:View.VISIBLE);
     senseLogo.setVisibility(!fantasy&&experimental?View.VISIBLE:View.GONE);
     lineageLogo.setVisibility(fantasy?View.VISIBLE:View.GONE);
-    interludeHud.setVisibility(fantasy?View.VISIBLE:View.GONE);
     lineageLogo.state(MonitorService.running,resumed&&currentTab==0&&fantasy);
     brandLogo.experimental(false);brandLogo.active(MonitorService.running);brandLogo.motionAllowed(false);
     if(pro!=null){pro.experimental(false);pro.motionAllowed(false);pro.setEnabled(!experimental);pro.setClickable(!experimental);}
@@ -290,12 +257,7 @@ public final class MainActivity extends Activity {
     if(pro!=null)pro.active(MonitorService.running);
     syncBrandLogo();
     syncWorkToggles();FriendUi.badge(this);
-    if(state!=null){state.setText(MonitorService.running?"Мониторинг включён":"Мониторинг выключен");state.setTextColor(MonitorService.running?0xFF99D641:muted);}
-    if(interludeMeter!=null&&Appearance.lineage(this)){
-      boolean running=MonitorService.running;
-      interludeMeter.setSelected(running);interludeMeter.setText(running?"Мониторинг: вкл.":"Мониторинг: выкл.");
-      interludeHud.setContentDescription(running?"Мониторинг включён. Нажмите, чтобы выключить":"Мониторинг выключен. Нажмите, чтобы включить");
-    }
+    if(state!=null){state.setText(MonitorService.running?"Мониторинг включён":"Мониторинг выключен");state.setTextColor(Appearance.lineage(this)?(MonitorService.running?LineageAtlasPalette.ON:LineageAtlasPalette.OFF):(MonitorService.running?0xFF99D641:muted));}
     cards.removeAllViews();
     for(Point p:store.points()){
       if(p.dynamic)continue;
@@ -385,11 +347,8 @@ public final class MainActivity extends Activity {
     if(point.dynamic){paint.setColor(0xDD273655);canvas.drawRoundRect(0,0,width,header+dp(8),dp(9),dp(9),paint);paint.setColor(Color.WHITE);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(10));canvas.drawText("▲ Моя геопозиция",width/2f,dp(15),paint);paint.setTextSize(dp(12));}
     for(int i=0;i<rows.size();i++){
       Store.Reading reading=rows.get(i);int color=PriceLevel.color(reading.rub);
-      int top=header+i*rowHeight;
-      if(Appearance.lineage(this)){
-        InterludeChrome cap=InterludeChrome.of(this,InterludeChrome.Role.TITLE);
-        cap.setBounds(dp(2),top+dp(2),width-dp(2),top+rowHeight-dp(2));cap.draw(canvas);
-      }else{paint.setColor(0xEE15171B);canvas.drawRoundRect(dp(2),top+dp(2),width-dp(2),top+rowHeight-dp(2),dp(8),dp(8),paint);}
+      int top=header+i*rowHeight;paint.setColor(0xEE15171B);canvas.drawRoundRect(dp(2),top+dp(2),width-dp(2),top+rowHeight-dp(2),dp(8),dp(8),paint);
+      if(Appearance.lineage(this)){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(Appearance.GOLD);canvas.drawRoundRect(dp(2),top+dp(2),width-dp(2),top+rowHeight-dp(2),dp(4),dp(4),paint);paint.setStyle(Paint.Style.FILL);}
       paint.setColor(color);paint.setTextAlign(Paint.Align.CENTER);float valueCenter=width/2f;paint.setTextSize(dp(12));
       canvas.drawText(RadarUi.value(reading),valueCenter,top+dp(20),paint);
     }
@@ -397,7 +356,7 @@ public final class MainActivity extends Activity {
     if(showAge){
       if(Appearance.lineage(this)){
         paint.setColor(LineageAtlasPalette.PLATE);
-        canvas.drawRect(dp(2),ageTop-dp(1),width-dp(2),ageTop+dp(18),paint);
+        canvas.drawRoundRect(dp(2),ageTop-dp(1),width-dp(2),ageTop+dp(18),dp(6),dp(6),paint);
         paint.setColor(LineageAtlasPalette.SUBTEXT);
       }else paint.setColor(0xB3FFFFFF);
       canvas.drawText(age,width/2f,ageTop+dp(13),paint);
@@ -494,7 +453,7 @@ public final class MainActivity extends Activity {
   }
   void showFriends(){
     friendsRows=column();ScrollView scroll=new ScrollView(this);scroll.addView(friendsRows);
-    friendsDialog=window("Друзья").setView(scroll).setNeutralButton("Обновить",null).setPositiveButton("Закрыть",null).create();AppSounds.ui(this,AppSounds.Event.MENU_OPEN);friendsDialog.show();friendsRefreshIcon=new RadarUi.RefreshIcon(this);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawables(friendsRefreshIcon,null,null,null);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawablePadding(dp(8));friendsDialog.setOnDismissListener(d->{AppSounds.ui(this,AppSounds.Event.MENU_CLOSE);if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(false);});friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->refreshFriends());renderFriends();refreshFriends();
+    friendsDialog=themedWindow("Друзья").setView(scroll).setNeutralButton("Обновить",null).setPositiveButton("Закрыть",null).create();AppSounds.ui(this,AppSounds.Event.MENU_OPEN);friendsDialog.show();friendsRefreshIcon=new RadarUi.RefreshIcon(this);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawables(friendsRefreshIcon,null,null,null);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawablePadding(dp(8));friendsDialog.setOnDismissListener(d->{AppSounds.ui(this,AppSounds.Event.MENU_CLOSE);if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(false);});friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->refreshFriends());renderFriends();refreshFriends();
   }
   void refreshFriends(){
     if(!resumed||friendsDialog==null||!friendsDialog.isShowing()||directoryPending)return;
@@ -770,26 +729,11 @@ public final class MainActivity extends Activity {
   void updateNavigation(){
     if(navigation==null)return;navigation.setBackgroundColor(bg);
     for(int i=0;i<navigation.getChildCount();i++){LinearLayout item=(LinearLayout)navigation.getChildAt(i);int tab=(Integer)item.getTag();item.setSelected(tab==currentTab);int color=tab==currentTab?Appearance.accent(this):muted;((ImageView)item.getChildAt(0)).setImageDrawable(new RadarUi.Icon(TAB_ICONS[tab],color));((TextView)item.getChildAt(1)).setTextColor(color);}
-    if(Appearance.lineage(this)){
-      navigation.setBackground(Appearance.frame(this,false));navigation.setPadding(dp(6),dp(3),dp(6),dp(3));
-      for(int i=0;i<navigation.getChildCount();i++){
-        LinearLayout item=(LinearLayout)navigation.getChildAt(i);
-        item.setBackground(InterludeChrome.of(this,InterludeChrome.Role.TAB));
-        ImageView icon=(ImageView)item.getChildAt(0);
-        icon.setImageDrawable(new InterludeIcon(TAB_ICONS[i]));
-        icon.getLayoutParams().width=dp(30);icon.getLayoutParams().height=dp(30);icon.requestLayout();
-      }
-    }else{
-      navigation.setPadding(0,0,0,0);
-      for(int i=0;i<navigation.getChildCount();i++){
-        LinearLayout item=(LinearLayout)navigation.getChildAt(i);item.setBackground(null);
-        View icon=item.getChildAt(0);icon.getLayoutParams().width=dp(23);icon.getLayoutParams().height=dp(23);icon.requestLayout();
-      }
-    }
+    if(Appearance.lineage(this))navigation.setBackground(Appearance.frame(this,false));
   }
   void themes(){
     LinearLayout body=column();body.setPadding(dp(18),dp(8),dp(18),dp(16));
-    AlertDialog dialog=window("Темы").setView(body).setNegativeButton("Закрыть",null).create();
+    AlertDialog dialog=themedWindow("Темы").setView(body).setNegativeButton("Закрыть",null).create();
     String[] ids={Appearance.STANDARD,Appearance.LINEAGE},names={"Стандартная","Lineage 2"};
     for(int i=0;i<ids.length;i++){
       final String id=ids[i];boolean fantasy=i==1,chosen=Appearance.lineage(this)==fantasy;
@@ -797,7 +741,7 @@ public final class MainActivity extends Activity {
       View previewLogo=fantasy?new LineageLogo(this):new SenseLogo(this);previewLogo.setClickable(false);previewLogo.setFocusable(false);previewLogo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       card.addView(previewLogo,new LinearLayout.LayoutParams(dp(76),dp(84)));LinearLayout labels=column();labels.setPadding(dp(12),0,0,0);
       TextView title=text(names[i]+(chosen?" · выбрана":""),16,fantasy?Appearance.GOLD:Color.WHITE);labels.addView(title);
-      TextView subtitle=text(fantasy?"Интерфейс Interlude\nСиние окна и панель быстрых действий":"Привычное оформление\nПрежние звуки",12,fantasy?Appearance.MUTED:0xFFB4B8C0);subtitle.setPadding(0,dp(8),0,0);labels.addView(subtitle);
+      TextView subtitle=text(fantasy?"Пергаментная карта в духе Gracia\nЗолото — вы, аметист — друг":"Привычное оформление\nПрежние звуки",12,fantasy?Appearance.MUTED:0xFFB4B8C0);subtitle.setPadding(0,dp(8),0,0);labels.addView(subtitle);
       card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));card.setContentDescription("Тема "+names[i]+(chosen?", выбрана":""));card.setFocusable(true);card.setOnClickListener(v->{dialog.dismiss();selectTheme(id);});
       // The entire preview is one accessible target; decorative children never intercept taps.
       previewLogo.setOnTouchListener((v,e)->false);previewLogo.setEnabled(false);
@@ -812,16 +756,18 @@ public final class MainActivity extends Activity {
     root.setBackgroundColor(bg);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
     Appearance.recolor(root,before,after);updateNavigation();
     pages.removeView(pointsPanel);buildPoints();pointsPanel.setVisibility(currentTab==1?View.VISIBLE:View.GONE);
-    rebuildSettings();themeSettingsHeader();themeMapCaption();peerBitmap=null;nearbyPeerBitmap=null;offlinePeerBitmap=null;refreshCards();applyMapStyle();
+    rebuildSettings();themeMapCaption();peerBitmap=null;nearbyPeerBitmap=null;offlinePeerBitmap=null;refreshCards();applyMapStyle();
     toast(after?"Тема Lineage 2 включена":"Стандартная тема включена");
   }
   void themeMapCaption(){
     if(state==null)return;
     boolean fantasy=Appearance.lineage(this);
-    state.setVisibility(fantasy?View.GONE:View.VISIBLE);
-    mapFrame.setForeground(fantasy?InterludeChrome.of(this,InterludeChrome.Role.FRAME):null);
-    if(mapTools!=null)for(int i=0;i<mapTools.getChildCount();i++)styleMapShortcut((FrameLayout)mapTools.getChildAt(i));
-    if(mapLoading!=null)mapLoading.setBackground(fantasy?Appearance.frame(this,false):shape(surface,12));
+    if(mapFrame!=null)mapFrame.setForeground(fantasy?Appearance.mapFrame(this):null);
+    // Center both children on the same axis, even when the status is wider than the emblem.
+    if(mapTitle!=null)mapTitle.setGravity(fantasy?Gravity.CENTER_HORIZONTAL:Gravity.START);
+    state.setGravity(fantasy?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
+    if(fantasy){state.setBackground(Appearance.frame(this,false));state.setPadding(dp(12),dp(7),dp(12),dp(7));}
+    else{state.setBackground(null);state.setPadding(0,dp(8),dp(4),dp(10));}
   }
   LinearLayout settingsContents(){
     LinearLayout body=column();body.setPadding(dp(20),0,dp(20),dp(20));
@@ -874,7 +820,7 @@ public final class MainActivity extends Activity {
     LinearLayout card=column();card.setPadding(dp(14),dp(14),dp(14),dp(4));
     GradientDrawable background=new GradientDrawable(GradientDrawable.Orientation.TL_BR,dark?new int[]{0xFF202225,0xFF181A1D}:new int[]{Color.WHITE,Color.WHITE});background.setCornerRadius(dp(18));card.setBackground(Appearance.lineage(this)?Appearance.frame(this,false):background);
     LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(14);body.addView(card,params);
-    TextView heading=Appearance.lineage(this)?interludeTitle(title):heading(title,16);if(!Appearance.lineage(this))heading.setPadding(0,0,0,dp(8));card.addView(heading);return card;
+    TextView heading=heading(title,16);heading.setPadding(0,0,0,dp(8));card.addView(heading);return card;
   }
   void settingsDivider(LinearLayout group){View line=new View(this);line.setBackgroundColor(dark?0xFF303238:0xFFE8E9EC);group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
   interface BoolChange{void set(boolean enabled);}
@@ -903,7 +849,7 @@ public final class MainActivity extends Activity {
     List<Point> points=store.points();String[] names=new String[points.size()];for(int i=0;i<names.length;i++)names[i]=points.get(i).name;
     new AlertDialog.Builder(this).setTitle("Тарифы точек").setItems(names,(dialog,index)->editDetails(points.get(index))).setNegativeButton("Отменить",null).show();
   }
-  void rebuildSettings(){if(settingsPanel==null)return;settingsPanel.removeAllViews();TextView title=heading("Настройки",24);title.setPadding(dp(20),dp(24),dp(20),dp(20));settingsPanel.addView(title);themeSettingsHeader();ScrollView sc=new ScrollView(this);sc.addView(settingsContents());settingsPanel.addView(sc,new LinearLayout.LayoutParams(-1,0,1));}
+  void rebuildSettings(){if(settingsPanel==null)return;settingsPanel.removeAllViews();TextView title=heading("Настройки",24);title.setPadding(dp(20),dp(24),dp(20),dp(20));settingsPanel.addView(title);ScrollView sc=new ScrollView(this);sc.addView(settingsContents());settingsPanel.addView(sc,new LinearLayout.LayoutParams(-1,0,1));}
 
   void toast(String s) {
     if(s!=null&&(s.startsWith("Не удалось")||s.startsWith("Ошибка")))Diagnostics.once("ui","error_message",true);

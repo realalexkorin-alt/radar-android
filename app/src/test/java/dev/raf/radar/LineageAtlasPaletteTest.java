@@ -7,7 +7,7 @@ public class LineageAtlasPaletteTest {
   @Test public void captionTextAndStateColorsContrastEvenOverWhiteTiles() {
     int plate=composite(LineageAtlasPalette.PLATE,0xFFFFFFFF);
     for(int foreground:new int[]{LineageAtlasPalette.TEXT,LineageAtlasPalette.SUBTEXT,LineageAtlasPalette.OWN,
-        LineageAtlasPalette.FRIEND,LineageAtlasPalette.STALE}){
+        LineageAtlasPalette.FRIEND,LineageAtlasPalette.STALE,LineageAtlasPalette.ON,LineageAtlasPalette.OFF}){
       assertTrue("Readable small text: "+Integer.toHexString(foreground),ratio(foreground,plate)>=4.5);
     }
   }

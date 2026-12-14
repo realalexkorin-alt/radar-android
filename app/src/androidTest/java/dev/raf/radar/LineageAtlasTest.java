@@ -34,22 +34,6 @@ public class LineageAtlasTest {
     image.recycle();
   }
 
-  @Test public void chromeTracksSelectionAndRestoresStandardSurface() throws Exception {
-    Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
-    InterludeChrome tab=InterludeChrome.of(c,InterludeChrome.Role.TAB);
-    Bitmap bitmap=Bitmap.createBitmap(150,66,Bitmap.Config.ARGB_8888);
-    tab.setBounds(0,0,150,66);
-    tab.setState(new int[]{android.R.attr.state_enabled});tab.draw(new Canvas(bitmap));
-    int idle=bitmap.getPixel(75,22);
-    tab.setState(new int[]{android.R.attr.state_enabled,android.R.attr.state_selected});tab.draw(new Canvas(bitmap));
-    assertNotEquals(idle,bitmap.getPixel(75,22));
-    InterludeChrome frame=InterludeChrome.of(c,InterludeChrome.Role.FRAME);
-    bitmap.eraseColor(Color.TRANSPARENT);frame.setBounds(0,0,150,66);frame.draw(new Canvas(bitmap));
-    assertEquals(Color.TRANSPARENT,bitmap.getPixel(75,33));
-    assertNotEquals(Color.TRANSPARENT,bitmap.getPixel(1,1));
-    bitmap.recycle();
-  }
-
   @Test public void atlasWithFixturePositionsCapturesMapAndCards() throws Exception {
     Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
     c.stopService(new Intent(c,MonitorService.class));
@@ -76,9 +60,13 @@ public class LineageAtlasTest {
         EconomyPatchTest.waitFor(()->ref[0].map!=null);
         scenario.onActivity(a->{
           assertTrue(Appearance.lineage(a));
-          assertTrue(a.mapFrame.getForeground() instanceof InterludeChrome);
-          assertTrue(((android.widget.ImageView)((android.widget.LinearLayout)a.navigation.getChildAt(0)).getChildAt(0)).getDrawable() instanceof InterludeIcon);
-          assertEquals(android.view.View.VISIBLE,a.interludeHud.getVisibility());
+          assertNotNull(a.mapFrame.getForeground());
+          Bitmap frame=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);
+          android.graphics.drawable.Drawable border=Appearance.mapFrame(a);
+          border.setBounds(0,0,100,100);border.draw(new Canvas(frame));
+          assertEquals(Color.TRANSPARENT,frame.getPixel(50,50));
+          assertNotEquals(Color.TRANSPARENT,frame.getPixel(50,0));
+          frame.recycle();
           a.map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(55.16,61.40),13.3));
           a.refreshMarkers();
           assertEquals(2,a.peers.size());
@@ -87,9 +75,7 @@ public class LineageAtlasTest {
         SystemClock.sleep(1200);ScreenTest.capture("lineage-atlas-map");
         scenario.onActivity(a->a.showFriends());ScreenTest.capture("lineage-atlas-friends");
         scenario.onActivity(a->{a.friendsDialog.dismiss();a.showTab(1);});ScreenTest.capture("lineage-atlas-points");
-        scenario.onActivity(a->a.showTab(2));ScreenTest.capture("lineage-interlude-settings");
-        scenario.onActivity(a->{a.selectTheme(Appearance.STANDARD);assertNull(a.mapFrame.getForeground());
-          assertEquals(android.view.View.GONE,a.interludeHud.getVisibility());});
+        scenario.onActivity(a->{a.selectTheme(Appearance.STANDARD);assertNull(a.mapFrame.getForeground());});
       }
       AccountClient.worker.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
       InstrumentationRegistry.getInstrumentation().waitForIdleSync();

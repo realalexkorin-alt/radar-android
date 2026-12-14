@@ -30,11 +30,9 @@ final class LineageMapLabel {
     float desired=above?anchor.y-18*d-height:anchor.y+18*d;
     float top=Math.max(inset,Math.min(desired,canvas.getHeight()-height-inset));
     float center=left+width/2;
-    paint.setColor(0x80000000);canvas.drawRect(left,top+d,left+width,top+height+d,paint);
-    paint.setColor(0xFF9B8C73);canvas.drawRect(left,top,left+width,top+height,paint);
-    paint.setColor(LineageAtlasPalette.PLATE);canvas.drawRect(left+d,top+d,left+width-d,top+height-d,paint);
-    paint.setColor(0xFF273B50);canvas.drawRect(left+d,top+d,left+width-d,top+19*d,paint);
-    paint.setColor(accent);canvas.drawRect(left+3*d,top+4*d,left+5*d,top+height-4*d,paint);
+    paint.setColor(0x41000000);canvas.drawRoundRect(left,top+d,left+width,top+height+d,7*d,7*d,paint);
+    paint.setColor(LineageAtlasPalette.PLATE);canvas.drawRoundRect(left,top,left+width,top+height,7*d,7*d,paint);
+    paint.setColor(accent);canvas.drawRoundRect(left+3*d,top+6*d,left+5*d,top+height-6*d,d,d,paint);
     paint.setTypeface(NAME);paint.setTextSize(12*d);paint.setColor(LineageAtlasPalette.TEXT);
     canvas.drawText(first,center,top+15*d,paint);
     if(two){paint.setTypeface(Typeface.DEFAULT);paint.setTextSize(10*d);paint.setColor(LineageAtlasPalette.SUBTEXT);canvas.drawText(second,center,top+28*d,paint);}
