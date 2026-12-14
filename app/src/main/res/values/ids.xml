@@ -1,1 +1,5 @@
-<resources><item name="theme_surface" type="id"/><item name="theme_heading" type="id"/></resources>
+<resources>
+  <item name="theme_surface" type="id"/>
+  <item name="theme_heading" type="id"/>
+  <item name="theme_icon" type="id"/>
+</resources>
