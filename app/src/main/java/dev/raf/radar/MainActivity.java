@@ -36,7 +36,6 @@ public final class MainActivity extends Activity {
   final BroadcastReceiver monitorState=new BroadcastReceiver(){public void onReceive(Context c,Intent i){if("dev.raf.radar.PEERS".equals(i.getAction())){friends=PresenceClient.cached(store);peers=new ArrayList<>(friends);renderFriends();}refreshCards();}};
   int fg,bg,surface,muted,currentTab;
   LinearLayout root,cards,mapPanel,pointsPanel,settingsPanel,navigation;
-  StatisticsPanel statisticsPanel;
   FrameLayout pages,mapFrame;
   MapView mapView; MapLibreMap map;
   TextView state,friendBadge;boolean socialPending;
@@ -46,7 +45,7 @@ public final class MainActivity extends Activity {
   String selected="me";
   Handler handler=new Handler();
   static final String[] TARIFF_IDS={"econom"};
-  final Runnable refreshLoop=new Runnable(){public void run(){if(resumed){updateViewing();mapGps.start();refreshCards();refreshPeers();refreshFriends(false);if(currentTab==3&&statisticsPanel!=null)statisticsPanel.visible();handler.postDelayed(this,5000);}}};
+  final Runnable refreshLoop=new Runnable(){public void run(){if(resumed){updateViewing();mapGps.start();refreshCards();refreshPeers();refreshFriends(false);handler.postDelayed(this,5000);}}};
 
   boolean internalNavigation;
   @Override public void startActivityForResult(Intent intent,int code,Bundle options){internalNavigation=true;super.startActivityForResult(intent,code,options);}
@@ -60,7 +59,7 @@ public final class MainActivity extends Activity {
   @Override public void onPictureInPictureModeChanged(boolean pip,android.content.res.Configuration config){super.onPictureInPictureModeChanged(pip,config);if(pip){PipActivity.active=true;store.prefs.edit().putBoolean("pipWindowActive",true).apply();handler.post(pipTick);}else restorePip();}
   @Override public void onCreate(Bundle saved) {
     setTheme(Appearance.lineage(this)?R.style.AppThemeLineage:R.style.AppThemeDark);
-    super.onCreate(saved);MapLibre.getInstance(this);store=new Store(this);store.prefs.edit().putBoolean("experimentalStatistics",false).putBoolean("forecast",false).apply();DiagnosticMode.set(this,false);access=new Access(this,store);
+    super.onCreate(saved);MapLibre.getInstance(this);store=new Store(this);DiagnosticMode.set(this,false);access=new Access(this,store);
     mapGps=new MapGps(this,store,this::refreshMarkers);friends=PresenceClient.cached(store);peers=new ArrayList<>(friends);
     startupSoundPending = saved == null;
     if(saved!=null){startAfterAccess=saved.getBoolean("startAfterAccess");pendingOverlay=saved.getBoolean("pendingOverlay");}
@@ -93,7 +92,7 @@ public final class MainActivity extends Activity {
     getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     root=column();root.setBackgroundColor(bg);root.setFitsSystemWindows(true);setContentView(root);
     pages=new FrameLayout(this);root.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
-    buildMap(saved);buildPoints();buildSettings();statisticsPanel=new StatisticsPanel(this);pages.addView(statisticsPanel,new FrameLayout.LayoutParams(-1,-1));
+    buildMap(saved);buildPoints();buildSettings();
     View border=new View(this);border.setBackgroundColor(dark?0xFF25272C:0xFFDDDFE3);root.addView(border,new LinearLayout.LayoutParams(-1,dp(1)));
     navigation=row();navigation.setBackgroundColor(bg);
     rebuildNavigation();
@@ -200,7 +199,7 @@ public final class MainActivity extends Activity {
     ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);LinearLayout body=settingsContents();scroll.addView(body);settingsPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));}
   void showTab(int tab){
     if(resumed&&tab!=currentTab)AppSounds.ui(this,tab==0?AppSounds.Event.TAB_MAP:tab==1?AppSounds.Event.TAB_POINTS:AppSounds.Event.MENU_OPEN);
-    currentTab=tab==3&&store.prefs.getBoolean("experimentalStatistics",false)?3:Math.max(0,Math.min(2,tab));statisticsPanel.setVisibility(currentTab==3?View.VISIBLE:View.GONE);if(currentTab==3)statisticsPanel.visible();mapPanel.setVisibility(currentTab==0?View.VISIBLE:View.GONE);pointsPanel.setVisibility(currentTab==1?View.VISIBLE:View.GONE);settingsPanel.setVisibility(currentTab==2?View.VISIBLE:View.GONE);
+    currentTab=Math.max(0,Math.min(2,tab));mapPanel.setVisibility(currentTab==0?View.VISIBLE:View.GONE);pointsPanel.setVisibility(currentTab==1?View.VISIBLE:View.GONE);settingsPanel.setVisibility(currentTab==2?View.VISIBLE:View.GONE);
     updateNavigation();
     syncBrandLogo();
     if(currentTab==2&&resumed)rebuildSettings();
@@ -426,7 +425,6 @@ public final class MainActivity extends Activity {
     previewValue=heading("Надбавка "+RadarUi.value(displayReading(p)),22);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.topMargin=dp(12);vp.bottomMargin=dp(10);sheet.addView(previewValue,vp);
     TextView address=text(pointAddress(p),16,fg);address.setMaxLines(2);sheet.addView(address);
     if(!p.dynamic){final double lat=p.lat,lon=p.lon;resolveAddress(lat,lon,result->{if(preview!=p)return;p.address=result;address.setText(result);cacheAddress(p.id,lat,lon,result);});}
-    if(existing&&!p.dynamic&&store.prefs.getBoolean("experimentalStatistics",false)){TextView statistics=primary("Статистика",false,()->PointStatistics.show(this,p));statistics.setContentDescription("Статистика точки");LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(46));sp.topMargin=dp(14);sheet.addView(statistics,sp);}
     LinearLayout buttons=row();LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(50));bp.topMargin=dp(20);sheet.addView(buttons,bp);
     TextView action=primary(existing?"Удалить":"Сохранить",!existing,()->{
       if(existing){if(!p.dynamic){store.remove(p.id);AppSounds.play(this,AppSounds.Event.POINT_DELETE);}}
@@ -618,19 +616,19 @@ public final class MainActivity extends Activity {
 
   Button action(String value,Runnable run){Button button=new Button(this);button.setText(value);button.setTextColor(fg);button.setTextSize(13);button.setAllCaps(false);button.setMinHeight(dp(48));button.setPadding(dp(12),0,dp(12),0);RadarUi.touch(button,surface,12,0);button.setOnClickListener(v->{AppSounds.ui(this,AppSounds.Event.CLICK);run.run();});return button;}
   void settings(){showTab(2);}
+  private static final String[] TAB_LABELS={"Карта","Точки","Настройки"};
+  private static final String[] TAB_ICONS={"map","list","settings"};
   void rebuildNavigation(){
     if(navigation==null)return;navigation.removeAllViews();
-    int[] tabs=store.prefs.getBoolean("experimentalStatistics",false)?new int[]{0,1,3,2}:new int[]{0,1,2};
-    String[] labels={"Карта","Точки","Настройки","Статистика"},icons={"map","list","settings","chart"};
-    for(int tab:tabs){LinearLayout item=column();item.setTag(tab);item.setGravity(Gravity.CENTER);item.setContentDescription("Вкладка "+labels[tab]);item.setFocusable(true);
-      item.addView(RadarUi.icon(this,icons[tab],tab==currentTab?Appearance.accent(this):muted,23));
-      TextView label=text(labels[tab],10,tab==currentTab?Appearance.accent(this):muted);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.topMargin=dp(5);item.addView(label,lp);
-      item.setOnClickListener(v->showTab(tab));navigation.addView(item,new LinearLayout.LayoutParams(0,dp(66),1));
+    for(int tab=0;tab<TAB_LABELS.length;tab++){final int targetTab=tab;LinearLayout item=column();item.setTag(tab);item.setGravity(Gravity.CENTER);item.setContentDescription("Вкладка "+TAB_LABELS[tab]);item.setFocusable(true);
+      item.addView(RadarUi.icon(this,TAB_ICONS[tab],tab==currentTab?Appearance.accent(this):muted,23));
+      TextView label=text(TAB_LABELS[tab],10,tab==currentTab?Appearance.accent(this):muted);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.topMargin=dp(5);item.addView(label,lp);
+      item.setOnClickListener(v->showTab(targetTab));navigation.addView(item,new LinearLayout.LayoutParams(0,dp(66),1));
     }updateNavigation();
   }
   void updateNavigation(){
-    if(navigation==null)return;navigation.setBackgroundColor(bg);String[] icons={"map","list","settings","chart"};
-    for(int i=0;i<navigation.getChildCount();i++){LinearLayout item=(LinearLayout)navigation.getChildAt(i);int tab=(Integer)item.getTag();item.setSelected(tab==currentTab);int color=tab==currentTab?Appearance.accent(this):muted;((ImageView)item.getChildAt(0)).setImageDrawable(new RadarUi.Icon(icons[tab],color));((TextView)item.getChildAt(1)).setTextColor(color);}
+    if(navigation==null)return;navigation.setBackgroundColor(bg);
+    for(int i=0;i<navigation.getChildCount();i++){LinearLayout item=(LinearLayout)navigation.getChildAt(i);int tab=(Integer)item.getTag();item.setSelected(tab==currentTab);int color=tab==currentTab?Appearance.accent(this):muted;((ImageView)item.getChildAt(0)).setImageDrawable(new RadarUi.Icon(TAB_ICONS[tab],color));((TextView)item.getChildAt(1)).setTextColor(color);}
     if(Appearance.lineage(this))navigation.setBackground(Appearance.frame(this,false));
   }
   void themes(){
@@ -658,7 +656,7 @@ public final class MainActivity extends Activity {
     root.setBackgroundColor(bg);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
     Appearance.recolor(root,before,after);updateNavigation();
     pages.removeView(pointsPanel);buildPoints();pointsPanel.setVisibility(currentTab==1?View.VISIBLE:View.GONE);
-    rebuildSettings();if(statisticsPanel!=null)statisticsPanel.render();themeMapCaption();peerBitmap=null;nearbyPeerBitmap=null;offlinePeerBitmap=null;refreshCards();applyMapStyle();
+    rebuildSettings();themeMapCaption();peerBitmap=null;nearbyPeerBitmap=null;offlinePeerBitmap=null;refreshCards();applyMapStyle();
     toast(after?"Тема Lineage 2 включена":"Стандартная тема включена");
   }
   void themeMapCaption(){

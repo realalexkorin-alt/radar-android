@@ -40,7 +40,7 @@ jobs:
           tag="v$version"
           test -z "$REQUESTED_TAG" || test "$REQUESTED_TAG" = "$tag"
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            test "$tag" = "v0.1.72-alpha"
+            test "$tag" = "v0.1.73-alpha"
             test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$(git rev-parse HEAD)"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then echo "publish=false" >> "$GITHUB_OUTPUT"; else echo "publish=true" >> "$GITHUB_OUTPUT"; fi
@@ -68,7 +68,12 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk radar.apk
           sha256sum radar.apk > SHA256SUMS
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs radar.apk
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          proof="$("$signer" verify --verbose --print-certs radar.apk)"
+          printf '%s\n' "$proof"
+          actual="$(printf '%s\n' "$proof" | sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p')"
+          # Public certificate fingerprint of v0.1.72-alpha; changing the signing key breaks in-place updates.
+          test "$actual" = "7baf77afc2f4b5c570c9b08d6092f55ad3ec10a2d798649c846bf2a1429bbd89"
           gh release create "$RELEASE_TAG" radar.apk SHA256SUMS --target "$(git rev-parse HEAD)" --latest --title "$RELEASE_TAG" --notes-file docs/RELEASE_NOTES.md
       - name: Remove signing material
         if: always()

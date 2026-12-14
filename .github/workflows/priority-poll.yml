@@ -18,7 +18,7 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew :app:assembleRelease :app:lintDebug :app:testDebugUnitTest --tests dev.raf.radar.PollPlannerTest
+      - run: chmod +x gradlew && ./gradlew :app:assembleRelease :app:lintDebug :app:testDebugUnitTest --tests dev.raf.radar.LivePollPlannerTest
       - uses: actions/upload-artifact@v4
         with:
           name: priority-release

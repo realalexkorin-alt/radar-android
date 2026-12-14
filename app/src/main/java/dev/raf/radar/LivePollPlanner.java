@@ -1,28 +1,62 @@
 package dev.raf.radar;
-import java.util.*;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 /** Foreground map requests fill gaps; the own-location deadline always wins. */
 final class LivePollPlanner {
- static final long INTERVAL=10000, MAP_BUDGET=5000, GAP=1000;
- private long ownDue, mapDue, nextRequest; private int cursor;
- private final Map<String,Long> retryAt=new HashMap<>();
- private final Map<String,Integer> failures=new HashMap<>();
- synchronized String nextMinute(List<String> ids,long now,String own){
-  if(now<nextRequest||ids.isEmpty())return null;
-  if(ids.contains(own)&&now>=Math.max(ownDue,retryAt.getOrDefault(own,0L))){ownDue=now+INTERVAL;nextRequest=now+GAP;return own;}
-  if(now<mapDue||(ids.contains(own)&&Math.max(ownDue,retryAt.getOrDefault(own,0L))-now<MAP_BUDGET+GAP))return null;
-  List<String> saved=new ArrayList<>(ids);saved.remove(own);saved.removeIf(id->now<retryAt.getOrDefault(id,0L));if(saved.isEmpty())return null;
-  String id=saved.get(Math.floorMod(cursor++,saved.size()));mapDue=now+INTERVAL;nextRequest=now+GAP;return id;
- }
- static boolean needed(Point p,boolean mapVisible,String ignored){return p.enabled&&!p.tariffs.isEmpty()&&(p.dynamic||mapVisible);}
- synchronized void mapHidden(){cursor=0;mapDue=0;}
- synchronized void expedite(String id){} // manual actions cannot bypass the ten-second deadline
- synchronized void succeeded(String id){retryAt.remove(id);failures.remove(id);}
- synchronized long failed(String id,int http,long now){
-  return Math.max(0,("me".equals(id)?ownDue:mapDue)-now);
- }
- synchronized void backoff(long now,long delay){}
- synchronized long globalPause(long now){return 0;}
- synchronized void authorizationRestored(long now){retryAt.clear();failures.clear();}
- synchronized void transportRestored(long now){retryAt.clear();failures.clear();}
- synchronized org.json.JSONObject diagnosticState(List<String> ids,long now,String own){org.json.JSONObject j=new org.json.JSONObject();try{j.put("eligible",ids.size()).put("ownWaitMs",Math.max(0,ownDue-now)).put("mapWaitMs",Math.max(0,mapDue-now)).put("reason","timed_foreground_map");}catch(org.json.JSONException ignored){}return j;}
+  private static final long INTERVAL = 10_000;
+  private static final long MAP_BUDGET = 5_000;
+  private static final long GAP = 1_000;
+  static final String OWN_POINT = "me";
+  private long ownDue, mapDue, nextRequest;
+  private int cursor;
+
+  synchronized String next(List<String> eligible, long now) {
+    if (now < nextRequest || eligible.isEmpty()) return null;
+
+    boolean ownEligible = eligible.contains(OWN_POINT);
+    if (ownEligible && now >= ownDue) {
+      ownDue = now + INTERVAL;
+      nextRequest = now + GAP;
+      return OWN_POINT;
+    }
+    if (now < mapDue || (ownEligible && ownDue - now < MAP_BUDGET + GAP)) return null;
+
+    List<String> saved = new ArrayList<>(eligible);
+    saved.remove(OWN_POINT);
+    if (saved.isEmpty()) return null;
+
+    String id = saved.get(Math.floorMod(cursor++, saved.size()));
+    mapDue = now + INTERVAL;
+    nextRequest = now + GAP;
+    return id;
+  }
+
+  static boolean needed(Point point, boolean mapVisible) {
+    return point.enabled && !point.tariffs.isEmpty() && (point.dynamic || mapVisible);
+  }
+
+  synchronized void mapHidden() {
+    cursor = 0;
+    mapDue = 0;
+  }
+
+  /** For logs only. HTTP cooldown and sign-in state belong to FareConnection. */
+  synchronized long remainingForPoint(String id, long now) {
+    return Math.max(0, (OWN_POINT.equals(id) ? ownDue : mapDue) - now);
+  }
+
+  synchronized JSONObject diagnosticState(List<String> eligible, long now) {
+    JSONObject state = new JSONObject();
+    try {
+      state.put("eligible", eligible.size());
+      state.put("ownWaitMs", remainingForPoint(OWN_POINT, now));
+      state.put("mapWaitMs", remainingForPoint(null, now));
+      state.put("reason", "timed_foreground_map");
+    } catch (JSONException ignored) { /* fixed, valid JSON properties */ }
+    return state;
+  }
 }

@@ -211,7 +211,7 @@ public class ScreenTest {
       scenario.onActivity(a -> {
         Assert.assertEquals(1, a.currentTab);
         Assert.assertFalse(a.store.points().get(1).enabled);
-        Assert.assertFalse(PollPlanner.needed(a.store.points().get(1), true, "saved"));
+        Assert.assertFalse(LivePollPlanner.needed(a.store.points().get(1), true));
       });
       onView(withContentDescription("Вкладка Настройки")).perform(click());
       scenario.onActivity(a -> Assert.assertEquals(0L, a.store.prefs.getLong("viewingUntil", -1)));

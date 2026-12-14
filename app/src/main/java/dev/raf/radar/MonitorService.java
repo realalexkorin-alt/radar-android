@@ -44,7 +44,6 @@ public final class MonitorService extends Service implements LocationListener {
     broadcast();
     runSoon(()->{
       if(online&&FareConnection.online(this)){
-        planner.transportRestored(SystemClock.elapsedRealtime());
         BrowserFare.networkRestored(this);
         Diagnostics.info("network","monitor_connection_restored");
       }
@@ -64,25 +63,25 @@ public final class MonitorService extends Service implements LocationListener {
     return true;
   }
   private final LivePollPlanner planner = new LivePollPlanner();
+  private final android.os.Handler cueHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+  private static final Set<String> OVERLAY_KEYS = new HashSet<>(Arrays.asList(
+      Appearance.KEY,"scale","textScale","opacity","pipWindowActive","widgetUpdateTime",
+      "widgetShowPlus","overlay","points",TrafficBadge.ENABLED));
   private final SharedPreferences.OnSharedPreferenceChangeListener appearanceListener=(prefs,key)->{
     if("yandexProbeOk".equals(key)||("yandexVerifiedAt".equals(key)&&!lastAvailability.isEmpty()))runSoon(()->{
-      planner.authorizationRestored(SystemClock.elapsedRealtime());
-      long pause=planner.globalPause(SystemClock.elapsedRealtime());
+      long pause=FareConnection.remaining(this);
       store.prefs.edit().putLong("diagPauseUntil",pause>0?System.currentTimeMillis()+pause:0).apply();
       Diagnostics.info("monitor","authorization_restored");
       tick();broadcast();
     });
     if(TrafficBadge.ENABLED.equals(key)||"pipEnabled".equals(key)||"overlay".equals(key)) syncTraffic();
-    if(key!=null&&java.util.Arrays.asList(Appearance.KEY,"scale","textScale","opacity","pipWindowActive","widgetUpdateTime","showTariff","dark","overlay","points","overlayPoint","widgetTariffs").contains(key))
-      new Handler(Looper.getMainLooper()).post(()->{if(overlay!=null)overlay.refresh();});
-    if(key!=null&&java.util.Arrays.asList("points","widgetTariffs","overlayPoint","overlay").contains(key))
-      runSoon(this::tick);
+    if(OVERLAY_KEYS.contains(key)) cueHandler.post(this::refreshOverlay);
+    if("points".equals(key)||"overlay".equals(key)) runSoon(this::tick);
   };
   private long lastGpsSubscribe,lastQueueDiagnostic;
   private final Runnable gpsWatchdog=new Runnable(){public void run(){if(!running||stopping)return;if(!LocationState.fresh(store)){requestFreshGps();if(SystemClock.elapsedRealtime()-lastGpsSubscribe>=120000)subscribeGps();}cueHandler.postDelayed(this,30000);}};
   private boolean announced;
   private volatile boolean stopping;
-  private final android.os.Handler cueHandler=new android.os.Handler(android.os.Looper.getMainLooper());
   private final BroadcastReceiver manual =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
@@ -174,10 +173,8 @@ public final class MonitorService extends Service implements LocationListener {
       List<String> eligible = new ArrayList<>();
       boolean browsing = MapVisibility.visible(store);
       if(!browsing)planner.mapHidden();
-      String widgetPoint = store.prefs.getBoolean("overlay", false)
-          ? store.widgetPoint().id : "";
       for (Point q : a) {
-        if (!LivePollPlanner.needed(q, browsing, widgetPoint)) continue;
+        if (!LivePollPlanner.needed(q, browsing)) continue;
         if (q.dynamic) {
           long age = now - store.prefs.getLong("gpsAt", 0);
           if (age < 0 || age > 120000) {Diagnostics.once("gps","own_point_waiting_fix",false);store.prefs.edit().putString("status","Нет свежей геопозиции · запрашиваем GPS").apply();continue;}
@@ -186,8 +183,8 @@ public final class MonitorService extends Service implements LocationListener {
         }
         eligible.add(q.id);
       }
-      if(Diagnostics.verbose()&&SystemClock.elapsedRealtime()-lastQueueDiagnostic>=15000){lastQueueDiagnostic=SystemClock.elapsedRealtime();Diagnostics.detail("monitor","queue_state",planner.diagnosticState(eligible,lastQueueDiagnostic,"me"));}
-      String id = planner.nextMinute(eligible, android.os.SystemClock.elapsedRealtime(), "me");
+      if(Diagnostics.verbose()&&SystemClock.elapsedRealtime()-lastQueueDiagnostic>=15000){lastQueueDiagnostic=SystemClock.elapsedRealtime();Diagnostics.detail("monitor","queue_state",planner.diagnosticState(eligible,lastQueueDiagnostic));}
+      String id = planner.next(eligible,SystemClock.elapsedRealtime());
       if (id == null) {Diagnostics.once("monitor","queue_wait",false);return;}
       Point p = null;
       for (Point q : a)
@@ -199,7 +196,7 @@ public final class MonitorService extends Service implements LocationListener {
       attempted=p.id;requestStarted=SystemClock.elapsedRealtime();int trace=Diagnostics.sequence.incrementAndGet();Diagnostics.request.set(trace);
       Diagnostics.detail(Diagnostics.pointArea(p.id),"request_started","requestId",trace,"ageMs",Math.max(0,now-store.prefs.getLong("diagPointSuccess:"+p.id,now)));
       Point request=Point.from(p.json());
-      request.tariffs=TariffSelection.requested(p,store.widgetTariffs(),p.id.equals(widgetPoint));
+      request.tariffs=TariffSelection.ALL;
       store.prefs.edit().putLong("diagAttemptAt",now).putLong("diagPointAttempt:"+p.id,now).apply();
       Diagnostics.info(Diagnostics.pointArea(p.id),"request");
       Diagnostics.record("taxi","request","info",null,0,-1,-1,p.dynamic?"own":"saved");
@@ -215,31 +212,25 @@ public final class MonitorService extends Service implements LocationListener {
             distance);
         if (distance[0] > 250) {
           Diagnostics.info("taxi","result_discarded_moved");
-          Diagnostics.detail(Diagnostics.pointArea(p.id),"result_discarded","reason","moved");planner.expedite("me");
+          Diagnostics.detail(Diagnostics.pointArea(p.id),"result_discarded","reason","moved");
           return;
         }
       }
       Point current = null;
       for (Point candidate : store.points()) if (candidate.id.equals(p.id)) current = candidate;
       if (current == null || !current.enabled || (!p.dynamic && (current.lat != p.lat || current.lon != p.lon))){Diagnostics.detail(Diagnostics.pointArea(p.id),"result_discarded","reason",current==null||!current.enabled?"disabled":"changed");return;}
-      List<String> stillNeeded=TariffSelection.requested(current,store.widgetTariffs(),store.prefs.getBoolean("overlay",false)&&current.id.equals(store.widgetPoint().id));
-      if(!request.tariffs.containsAll(stillNeeded)){Diagnostics.detail(Diagnostics.pointArea(p.id),"result_discarded","reason","tariffs_changed");planner.expedite(p.id);return;}
       p.notify = current.notify; p.threshold = current.threshold;
       if(stopping||Thread.currentThread().isInterrupted())return;
       store.readings(p.id, readings,Double.doubleToLongBits(request.lat),Double.doubleToLongBits(request.lon));
-      // Observation capture/upload is suspended until multi-account collection is designed.
-      
       long finished=System.currentTimeMillis();
       FareOutcome outcome=FareOutcome.from(readings,current.tariffs,finished);
       requestSuccess=outcome.best!=null;requestHttp=200;
       if(outcome.best!=null){
-        planner.succeeded(p.id);
         store.prefs.edit().putString("status","Обновлено · "+p.name).putLong("diagSuccessAt",finished)
             .putLong("diagPointSuccess:"+p.id,finished).putLong("diagPauseUntil",0).apply();
         Diagnostics.info("taxi","surcharge_updated");Diagnostics.info(Diagnostics.pointArea(p.id),"surcharge_updated");
         alert(p,outcome.best);
       }else{
-        planner.failed(p.id,200,SystemClock.elapsedRealtime());
         SharedPreferences.Editor issue=store.prefs.edit().putString("status",outcome.failureLabel()+" · "+p.name);
         if(p.dynamic)issue.putLong("widgetFailureAt",finished);
         issue.apply();
@@ -260,11 +251,8 @@ public final class MonitorService extends Service implements LocationListener {
     if(id!=null){boolean active=false;for(Point point:store.points())if(point.id.equals(id)&&point.enabled)active=true;if(!active)return;}
     if("me".equals(id))store.prefs.edit().putLong("widgetFailureAt",System.currentTimeMillis()).apply();
     long elapsed=SystemClock.elapsedRealtime();
-    long pause;
-    if(id==null){pause=60000;planner.backoff(elapsed,pause);}
-    else if(status==429){pause=FareConnection.remaining(this);if(pause<=0)pause=10000;}
-    else pause=planner.failed(id,status,elapsed);
-    long global=Math.max(planner.globalPause(elapsed),FareConnection.remaining(this));
+    long global=FareConnection.remaining(this);
+    long pause=status==429?global:id==null?0:planner.remainingForPoint(id,elapsed);
     store.prefs.edit().putLong("diagPauseUntil",global>0?System.currentTimeMillis()+global:0).apply();
     Diagnostics.error("taxi",status==0?"request_failed":"http_backoff",error,status,-1,pause/1000,null);
     if(id!=null)Diagnostics.error(Diagnostics.pointArea(id),"retry_scheduled",error,status,-1,pause/1000,null);
@@ -337,20 +325,19 @@ public final class MonitorService extends Service implements LocationListener {
     }
   }
 
+  private void refreshOverlay() {
+    if(!stopping&&overlay!=null)overlay.refresh();
+  }
+
   private void broadcast() {
     sendBroadcast(new Intent("dev.raf.radar.REFRESH").setPackage(getPackageName()));
-    new Handler(Looper.getMainLooper())
-        .post(
-            () -> {
-              if (overlay != null) overlay.refresh();
-            });
+    cueHandler.post(this::refreshOverlay);
   }
 
   @Override
   public void onLocationChanged(Location l) {
     if (!stopping&&LocationState.accept(store,l)) {
       Diagnostics.once("gps","fix_accepted",false);
-      if (store.readings("me").isEmpty()) planner.expedite("me");
       broadcast();
     }
   }
@@ -383,7 +370,7 @@ public final class MonitorService extends Service implements LocationListener {
     if (queue != null) queue.shutdownNow();
     if (locations != null) locations.removeUpdates(this);
     if (traffic != null) { traffic.close(); traffic = null; }
-    if (overlay != null) overlay.close();
+    if (overlay != null) { overlay.close(); overlay=null; }
     BrowserFare.releaseIfIdle();
     super.onDestroy();
   }

@@ -21,7 +21,7 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --tests dev.raf.radar.PollPlannerTest :app:assembleRelease :app:lintDebug
+      - run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --tests dev.raf.radar.LivePollPlannerTest :app:assembleRelease :app:lintDebug
       - run: |
           code=$(sed -n "s/.*?: '\\([0-9]*\\)'.*/\\1/p" app/build.gradle)
           version=$(sed -n "s/.*versionName '\\([^']*\\)'.*/\\1/p" app/build.gradle)

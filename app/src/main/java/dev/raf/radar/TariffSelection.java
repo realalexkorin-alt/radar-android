@@ -7,5 +7,4 @@ final class TariffSelection {
   static List<String> ordered(Collection<String> values) {
     return values.contains("econom")?ALL:Collections.emptyList();
   }
-  static List<String> requested(Point point,Collection<String> widget,boolean widgetSource) { return ALL; }
 }
