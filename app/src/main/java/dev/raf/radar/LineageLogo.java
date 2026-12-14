@@ -50,7 +50,7 @@ final class LineageLogo extends View {
   @Override public void onVisibilityAggregated(boolean shown){super.onVisibilityAggregated(shown);if(p!=null)schedule();}
   @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(p!=null)schedule();}
   boolean inButton(float x,float y){float s=Math.min(getWidth()/WIDTH,getHeight()/HEIGHT);if(s<=0)return false;return Math.hypot((x-(getWidth()-WIDTH*s)/2)/s-CX,(y-(getHeight()-HEIGHT*s)/2)/s-CY)<=INNER;}
-  @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){
+  @Override public boolean onTouchEvent(MotionEvent e){if(!isEnabled()||!isClickable())return false;switch(e.getActionMasked()){
     case MotionEvent.ACTION_DOWN:if(!inButton(e.getX(),e.getY()))return false;tracking=true;setPressed(true);invalidate();return true;
     case MotionEvent.ACTION_MOVE:if(!tracking)return false;setPressed(inButton(e.getX(),e.getY()));invalidate();return true;
     case MotionEvent.ACTION_UP:if(!tracking)return false;boolean click=isPressed()&&inButton(e.getX(),e.getY());tracking=false;setPressed(false);invalidate();if(click)performClick();return true;
