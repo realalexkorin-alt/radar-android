@@ -20,7 +20,7 @@ public final class MonitorService extends Service implements LocationListener {
     if (store == null || !running || stopping) return;
     boolean needed = store.prefs.getBoolean(TrafficBadge.ENABLED, false)
         && (store.prefs.getBoolean("overlay", false) || store.prefs.getBoolean("pipEnabled", false));
-    if (needed && traffic == null && TrafficSource.available(this)) traffic = new TrafficSource(this);
+    if (needed && traffic == null) traffic = new TrafficSource();
     if (!needed && traffic != null) { traffic.close(); traffic = null; }
   }
   private android.net.ConnectivityManager connectivity;

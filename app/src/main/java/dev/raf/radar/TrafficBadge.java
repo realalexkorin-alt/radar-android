@@ -20,6 +20,6 @@ final class TrafficBadge {
   static String label(int score) { return "Пробки " + score; }
 
   static String description(Integer score) {
-    return score == null ? "" : ", пробки в Челябинске по данным 2ГИС: " + score + " из 10";
+    return score == null ? "" : ", пробки в Челябинске по данным Яндекс Карт: " + score + " из 10";
   }
 }

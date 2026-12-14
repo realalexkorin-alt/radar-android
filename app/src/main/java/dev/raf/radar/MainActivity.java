@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
     themeMapCaption();
   }
   private void showTrafficHint() {
-    if (!TrafficSource.available(this) || !TrafficBadge.shouldOffer(store.prefs.getBoolean(TrafficBadge.OFFERED, false))) return;
+    if (!TrafficBadge.shouldOffer(store.prefs.getBoolean(TrafficBadge.OFFERED, false))) return;
     LinearLayout hint=column();pad(hint,16,6);hint.setBackgroundColor(surface);
     hint.addView(text("Показывать пробки на виджете?",13,fg));
     LinearLayout actions=row();
@@ -693,12 +693,10 @@ public final class MainActivity extends Activity {
     });
 
     switchRow(widget,"Время обновления",store.prefs.getBoolean("widgetUpdateTime",false),0,enabled->store.prefs.edit().putBoolean("widgetUpdateTime",enabled).apply());
-    if (TrafficSource.available(this)) {
-      switchRow(widget,"Пробки на виджете",store.prefs.getBoolean(TrafficBadge.ENABLED,false),0,
-          enabled->store.prefs.edit().putBoolean(TrafficBadge.ENABLED,enabled).apply());
-      TextView source=text("Челябинск · данные 2ГИС",11,muted);
-      source.setPadding(0,0,0,dp(6));widget.addView(source);
-    }
+    switchRow(widget,"Пробки на виджете",store.prefs.getBoolean(TrafficBadge.ENABLED,false),0,
+        enabled->store.prefs.edit().putBoolean(TrafficBadge.ENABLED,enabled).apply());
+    TextView source=text("Челябинск · данные Яндекс Карт",11,muted);
+    source.setPadding(0,0,0,dp(6));widget.addView(source);
     LinearLayout controls=column();controls.setVisibility(View.GONE);
     settingAction(widget,"Размер и прозрачность",()->{controls.setVisibility(controls.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});
     widget.addView(controls);sizeSlider(controls,"Размер виджета","scale",60,160);

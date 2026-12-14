@@ -11,6 +11,3 @@ captures/
 password.txt
 
 backend/node_modules/
-
-# Package-restricted 2GIS access key; never put it in Git.
-/app/src/traffic/assets/dgissdk.key
