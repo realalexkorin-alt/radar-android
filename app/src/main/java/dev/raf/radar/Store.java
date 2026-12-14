@@ -106,8 +106,10 @@ public final class Store {
       status = s;
     }
 
-    public boolean fresh() {
-      long age = System.currentTimeMillis() - time;
+    public boolean fresh() { return freshAt(System.currentTimeMillis()); }
+
+    boolean freshAt(long now) {
+      long age = now - time;
       return time > 0 && age >= 0 && age <= 180000;
     }
 

@@ -77,17 +77,12 @@ final class Overlay {
   private void updateAge(){
     ageHandler.removeCallbacks(ageTick);if(root==null||updated==null)return;
     Store.Reading reading=s.lastWidgetReading();String issue=FareConnection.issue(c,s);
-    boolean stale=!s.widgetCurrent(reading)||!issue.isEmpty();
-    price.reading(reading,s.prefs.getBoolean("widgetShowPlus",false));price.setAlpha(stale?.45f:1f);price.animateReading(!stale);
-    long success=reading==null?0:reading.time,now=System.currentTimeMillis();
-    boolean enabled=s.prefs.getBoolean("widgetUpdateTime",false)||stale;
-    updated.setVisibility(enabled?View.VISIBLE:View.GONE);
-    String age=success>0?Long.toString(Math.max(0,(now-success)/1000)):"—";
-    String shortIssue=issue.startsWith("Нет GPS")?"GPS":issue.startsWith("Нет сети")?"Сеть":issue.startsWith("Нужен")?"Вход":issue.startsWith("Пауза")?"429":"";
-    long seconds=success>0?Math.max(0,(now-success)/1000):0;
-    String compact=success<=0?"—":seconds<60?seconds+"с":seconds<3600?(seconds/60)+"м":(seconds/3600)+"ч";
-    updated.setText(stale?compact+(shortIssue.isEmpty()?"":" · "+shortIssue):age);updated.setContentDescription("Время обновления виджета: "+ReadingAge.label(success,now)+(issue.isEmpty()?stale?", данные устарели":"":", "+issue));
-    root.setContentDescription("Виджет радара: "+(reading==null?"нет цены":reading.rub+" рублей")+", "+ReadingAge.label(success,now)+(issue.isEmpty()?stale?", данные устарели":"":", "+issue)+TrafficBadge.description(TrafficFace.score(s)));
+    WidgetStatus status=WidgetStatus.from(reading==null?0:reading.time,System.currentTimeMillis(),
+        s.widgetCurrent(reading),s.prefs.getBoolean("widgetUpdateTime",false),issue);
+    price.reading(reading,s.prefs.getBoolean("widgetShowPlus",false));price.setAlpha(status.stale?.45f:1f);price.animateReading(!status.stale);
+    updated.setVisibility(status.label.isEmpty()?View.GONE:View.VISIBLE);
+    updated.setText(status.label);updated.setContentDescription("Время обновления виджета: "+status.description);
+    root.setContentDescription("Виджет радара: "+(reading==null?"нет цены":reading.rub+" рублей")+", "+status.description+TrafficBadge.description(TrafficFace.score(s)));
     root.invalidate();
     android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
     if(power!=null&&power.isInteractive())ageHandler.postDelayed(ageTick,1000);

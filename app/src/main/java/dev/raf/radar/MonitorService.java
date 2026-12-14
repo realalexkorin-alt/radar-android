@@ -26,23 +26,46 @@ public final class MonitorService extends Service implements LocationListener {
   private android.net.ConnectivityManager connectivity;
   private android.net.ConnectivityManager.NetworkCallback networkCallback;
   private final List<CancellationSignal> currentFixes=new ArrayList<>();
-  private volatile boolean wasOnline;
+  private boolean wasOnline;
+  private boolean networkRegistered;
   private volatile String lastAvailability="";
+  private void runSoon(Runnable action) {
+    ScheduledExecutorService worker=queue;
+    if(worker==null||stopping)return;
+    try{worker.execute(()->{if(!stopping)action.run();});}
+    catch(RejectedExecutionException stopped) { /* service already stopped */ }
+  }
+  // Connectivity callbacks are serialized on the main handler. Do not enqueue on every capability change.
   private void networkChanged(){
     if(store==null||stopping)return;
-    boolean online=FareConnection.online(this),restored=online&&!wasOnline;wasOnline=online;
-    if(queue!=null&&!queue.isShutdown())queue.execute(()->{if(restored){planner.transportRestored(SystemClock.elapsedRealtime());BrowserFare.networkRestored(this);Diagnostics.info("network","monitor_connection_restored");}tick();broadcast();});
+    boolean online=FareConnection.online(this);
+    if(online==wasOnline)return;
+    wasOnline=online;
+    broadcast();
+    runSoon(()->{
+      if(online&&FareConnection.online(this)){
+        planner.transportRestored(SystemClock.elapsedRealtime());
+        BrowserFare.networkRestored(this);
+        Diagnostics.info("network","monitor_connection_restored");
+      }
+      tick();
+    });
   }
   private boolean available(){
     long pause=FareConnection.remaining(this);
     String state=!FareConnection.online(this)?"Нет сети · ожидаем подключения":pause>0?"Яндекс ограничил запросы · повтор через "+((pause+999)/1000)+" с":FareConnection.needsLogin(this)?"Требуется вход в Яндекс":"";
-    if(!state.equals(lastAvailability)){lastAvailability=state;if(!state.isEmpty())store.prefs.edit().putString("status",state).apply();broadcast();}
+    if(!state.equals(lastAvailability)){
+      lastAvailability=state;
+      store.prefs.edit().putString("status",state.isEmpty()?"Ждём обновления надбавки":state)
+          .putLong("diagPauseUntil",pause>0?System.currentTimeMillis()+pause:0).apply();
+      broadcast();
+    }
     if(!state.isEmpty()){store.prefs.edit().putLong("diagPauseUntil",pause>0?System.currentTimeMillis()+pause:0).apply();return false;}
     return true;
   }
   private final LivePollPlanner planner = new LivePollPlanner();
   private final SharedPreferences.OnSharedPreferenceChangeListener appearanceListener=(prefs,key)->{
-    if(("yandexProbeOk".equals(key)||("yandexVerifiedAt".equals(key)&&!lastAvailability.isEmpty()))&&queue!=null&&!queue.isShutdown())queue.execute(()->{
+    if("yandexProbeOk".equals(key)||("yandexVerifiedAt".equals(key)&&!lastAvailability.isEmpty()))runSoon(()->{
       planner.authorizationRestored(SystemClock.elapsedRealtime());
       long pause=planner.globalPause(SystemClock.elapsedRealtime());
       store.prefs.edit().putLong("diagPauseUntil",pause>0?System.currentTimeMillis()+pause:0).apply();
@@ -52,21 +75,18 @@ public final class MonitorService extends Service implements LocationListener {
     if(TrafficBadge.ENABLED.equals(key)||"pipEnabled".equals(key)||"overlay".equals(key)) syncTraffic();
     if(key!=null&&java.util.Arrays.asList(Appearance.KEY,"scale","textScale","opacity","pipWindowActive","widgetUpdateTime","showTariff","dark","overlay","points","overlayPoint","widgetTariffs").contains(key))
       new Handler(Looper.getMainLooper()).post(()->{if(overlay!=null)overlay.refresh();});
-    if(key!=null&&java.util.Arrays.asList("points","widgetTariffs","overlayPoint","overlay").contains(key)&&queue!=null)
-      if(!queue.isShutdown())queue.execute(()->{tick();});
+    if(key!=null&&java.util.Arrays.asList("points","widgetTariffs","overlayPoint","overlay").contains(key))
+      runSoon(this::tick);
   };
   private long lastGpsSubscribe,lastQueueDiagnostic;
   private final Runnable gpsWatchdog=new Runnable(){public void run(){if(!running||stopping)return;if(!LocationState.fresh(store)){requestFreshGps();if(SystemClock.elapsedRealtime()-lastGpsSubscribe>=120000)subscribeGps();}cueHandler.postDelayed(this,30000);}};
-  private boolean announced,stopping;
+  private boolean announced;
+  private volatile boolean stopping;
   private final android.os.Handler cueHandler=new android.os.Handler(android.os.Looper.getMainLooper());
   private final BroadcastReceiver manual =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
-          if (queue != null)
-            queue.execute(
-                () -> {
-                  tick();
-                });
+          runSoon(MonitorService.this::tick);
         }
       };
 
@@ -121,7 +141,9 @@ public final class MonitorService extends Service implements LocationListener {
       @Override public void onLost(android.net.Network n){networkChanged();}
       @Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities c){networkChanged();}
     };
-    if(connectivity!=null)connectivity.registerDefaultNetworkCallback(networkCallback);
+    if(connectivity!=null)try{
+      connectivity.registerDefaultNetworkCallback(networkCallback,cueHandler);networkRegistered=true;
+    }catch(RuntimeException unavailable){Diagnostics.error("network","monitor_callback_unavailable",unavailable,0,-1,-1,null);}
   }
 
   @Override
@@ -207,16 +229,22 @@ public final class MonitorService extends Service implements LocationListener {
       store.readings(p.id, readings,Double.doubleToLongBits(request.lat),Double.doubleToLongBits(request.lon));
       // Observation capture/upload is suspended until multi-account collection is designed.
       
-      store.prefs.edit().putString("status", "Обновлено · " + p.name).apply();
-      planner.succeeded(p.id);
-      Store.Reading best = null;
-      for (Store.Reading r : readings)
-        if (current.tariffs.contains(r.tariff) && r.rub != null && r.fresh() && (best == null || r.rub > best.rub)) best = r;
-      boolean valid=false;for(Store.Reading r:readings)if(r.rub!=null&&r.fresh())valid=true;
-      requestSuccess=valid;requestHttp=200;
-      if(valid){store.prefs.edit().putLong("diagSuccessAt",System.currentTimeMillis()).putLong("diagPointSuccess:"+p.id,System.currentTimeMillis()).putLong("diagPauseUntil",0).apply();Diagnostics.info("taxi","surcharge_updated");Diagnostics.info(Diagnostics.pointArea(p.id),"surcharge_updated");}
-      else {String reason="missing_ruble_surcharge";for(Store.Reading r:readings){if(r.status!=null&&r.status.startsWith("Нет базовой цены"))reason="missing_base_price";}Diagnostics.error("taxi",reason,null,0,-1,-1,p.dynamic?"own":"saved");}
-      if (best != null) alert(p, best);
+      long finished=System.currentTimeMillis();
+      FareOutcome outcome=FareOutcome.from(readings,current.tariffs,finished);
+      requestSuccess=outcome.best!=null;requestHttp=200;
+      if(outcome.best!=null){
+        planner.succeeded(p.id);
+        store.prefs.edit().putString("status","Обновлено · "+p.name).putLong("diagSuccessAt",finished)
+            .putLong("diagPointSuccess:"+p.id,finished).putLong("diagPauseUntil",0).apply();
+        Diagnostics.info("taxi","surcharge_updated");Diagnostics.info(Diagnostics.pointArea(p.id),"surcharge_updated");
+        alert(p,outcome.best);
+      }else{
+        planner.failed(p.id,200,SystemClock.elapsedRealtime());
+        SharedPreferences.Editor issue=store.prefs.edit().putString("status",outcome.failureLabel()+" · "+p.name);
+        if(p.dynamic)issue.putLong("widgetFailureAt",finished);
+        issue.apply();
+        Diagnostics.error("taxi",outcome.noBase?"missing_base_price":"missing_ruble_surcharge",null,0,-1,-1,p.dynamic?"own":"saved");
+      }
       broadcast();
     } catch (java.util.concurrent.CancellationException e) {
       Diagnostics.info("monitor","map_request_cancelled");
@@ -342,7 +370,9 @@ public final class MonitorService extends Service implements LocationListener {
     else Diagnostics.info("monitor","stopped");
     stopping=true;running = false;cueHandler.removeCallbacksAndMessages(null);
     for(CancellationSignal signal:currentFixes)signal.cancel();currentFixes.clear();
-    if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);AppSounds.stopMonitor();
+    if(networkRegistered)try{connectivity.unregisterNetworkCallback(networkCallback);}
+    catch(IllegalArgumentException alreadyRemoved){/* callback no longer registered */}
+    AppSounds.stopMonitor();
     PresenceClient.stop(this);
     sendBroadcast(new Intent("dev.raf.radar.REFRESH").setPackage(getPackageName()));
     if(store!=null)store.prefs.unregisterOnSharedPreferenceChangeListener(appearanceListener);
