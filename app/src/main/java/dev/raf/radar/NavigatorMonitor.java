@@ -2,7 +2,6 @@ package dev.raf.radar;
 
 /** Display-only projection of the existing monitor and the same reading the widget uses. */
 final class NavigatorMonitor {
-  static final String ENABLED="navigatorMapTrial";
   final String title, detail, action;
   final boolean starting, warning;
 
