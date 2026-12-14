@@ -19,7 +19,7 @@ public class SenseSmokeTest {
     c.getSharedPreferences("radar",0).edit().clear().putBoolean("autoUpdate",false).putBoolean("sounds",false).commit();ScreenTest.grantAccess();
     try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
       MainActivity[] activity={null};Bitmap[] legacy={null};
-      scenario.onActivity(a->{activity[0]=a;a.nextPresenceQuery=Long.MAX_VALUE;a.presenceEpoch++;assertFalse(a.store.prefs.getBoolean("experimentalLogo",false));assertEquals(View.GONE,a.senseLogo.getVisibility());legacy[0]=LogoSmokeTest.render(a.brandLogo);});
+      scenario.onActivity(a->{activity[0]=a;assertFalse(a.store.prefs.getBoolean("experimentalLogo",false));assertEquals(View.GONE,a.senseLogo.getVisibility());legacy[0]=LogoSmokeTest.render(a.brandLogo);});
       onView(withContentDescription("Вкладка Настройки")).perform(click());
       onView(withContentDescription("Экспериментальный")).perform(scrollTo(),click());
       onView(withContentDescription("Вкладка Карта")).perform(click());

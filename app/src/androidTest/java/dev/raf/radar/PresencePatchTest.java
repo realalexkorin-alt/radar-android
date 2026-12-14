@@ -61,7 +61,6 @@ public class PresencePatchTest {
       scenario.onActivity(a->{
         a.store.prefs.edit().putLong("lat",Double.doubleToLongBits(55.16)).putLong("lon",Double.doubleToLongBits(61.40)).putLong("gpsAt",System.currentTimeMillis()).commit();
         try{a.peers=new ArrayList<>(Collections.singletonList(new PresenceClient.Peer(new JSONObject().put("id","fixture-peer").put("lat",55.1608).put("lon",61.402).put("observedAt",System.currentTimeMillis()))));}catch(Exception e){throw new AssertionError(e);}
-        a.presenceEpoch++;a.nextPresenceQuery=Long.MAX_VALUE;
         a.map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(new org.maplibre.android.geometry.LatLng(55.16,61.40),15));a.refreshMarkers();
         assertNotNull(a.pointBitmaps.get("me"));
         Bitmap overlay=Bitmap.createBitmap(a.pointOverlay.getWidth(),a.pointOverlay.getHeight(),Bitmap.Config.ARGB_8888);a.pointOverlay.draw(new Canvas(overlay));
@@ -80,7 +79,6 @@ public class PresencePatchTest {
       scenario.onActivity(a->{
         a.store.prefs.edit().putLong("lat",Double.doubleToLongBits(55.16)).putLong("lon",Double.doubleToLongBits(61.40)).putLong("gpsAt",System.currentTimeMillis()).commit();
         try{a.peers=new ArrayList<>(Collections.singletonList(new PresenceClient.Peer(new JSONObject().put("id","fixture-colocated").put("lat",55.16).put("lon",61.40).put("observedAt",System.currentTimeMillis()))));}catch(Exception e){throw new AssertionError(e);}
-        a.presenceEpoch++;a.nextPresenceQuery=Long.MAX_VALUE;
         a.map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(new org.maplibre.android.geometry.LatLng(55.16,61.40),12.3));a.refreshMarkers();
         Bitmap overlay=Bitmap.createBitmap(a.pointOverlay.getWidth(),a.pointOverlay.getHeight(),Bitmap.Config.ARGB_8888);a.pointOverlay.draw(new Canvas(overlay));
         PointF xy=a.map.getProjection().toScreenLocation(new org.maplibre.android.geometry.LatLng(55.16,61.40));
