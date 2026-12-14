@@ -11,6 +11,7 @@ final class Overlay {
   private final Store s;
   private final WindowManager wm;
   private LinearLayout root;
+  private final android.graphics.Paint trafficPaint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   private PriceText price;
   private TextView updated;
   private final android.os.Handler ageHandler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -27,7 +28,14 @@ final class Overlay {
     if(PipActivity.active||!s.prefs.getBoolean("overlay",false)||!Settings.canDrawOverlays(c)){close();return;}
     if(touching)return;
     if(root==null){
-      root=new LinearLayout(c);root.setOrientation(LinearLayout.VERTICAL);root.setClipToOutline(true);root.setContentDescription("Виджет радара");
+      root=new LinearLayout(c){
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas){
+          super.dispatchDraw(canvas);
+          TrafficFace.draw(canvas,trafficPaint,TrafficFace.score(s),getWidth()/2f,price.getTop()/2f,
+              Math.min(getWidth()*.105f,price.getTop()*.54f),getWidth()*.60f);
+        }
+      };
+      root.setOrientation(LinearLayout.VERTICAL);root.setClipToOutline(true);root.setContentDescription("Виджет радара");
       root.setOnClickListener(v->open(false));root.setOnLongClickListener(v->{open(true);return true;});
       price=new PriceText(c);price.setLayerType(View.LAYER_TYPE_NONE,null);price.setGravity(Gravity.CENTER);price.setHorizontallyScrolling(false);price.setFontFeatureSettings("tnum");root.addView(price,new LinearLayout.LayoutParams(-1,dp(36)));
       updated=new TextView(c);updated.setContentDescription("Время обновления виджета");updated.setTextColor(0x80FFFFFF);updated.setIncludeFontPadding(false);updated.setSingleLine(true);updated.setGravity(Gravity.CENTER);updated.setFontFeatureSettings("tnum");
@@ -79,7 +87,8 @@ final class Overlay {
     long seconds=success>0?Math.max(0,(now-success)/1000):0;
     String compact=success<=0?"—":seconds<60?seconds+"с":seconds<3600?(seconds/60)+"м":(seconds/3600)+"ч";
     updated.setText(stale?compact+(shortIssue.isEmpty()?"":" · "+shortIssue):age);updated.setContentDescription("Время обновления виджета: "+ReadingAge.label(success,now)+(issue.isEmpty()?stale?", данные устарели":"":", "+issue));
-    root.setContentDescription("Виджет радара: "+(reading==null?"нет цены":reading.rub+" рублей")+", "+ReadingAge.label(success,now)+(issue.isEmpty()?stale?", данные устарели":"":", "+issue));
+    root.setContentDescription("Виджет радара: "+(reading==null?"нет цены":reading.rub+" рублей")+", "+ReadingAge.label(success,now)+(issue.isEmpty()?stale?", данные устарели":"":", "+issue)+TrafficBadge.description(TrafficFace.score(s)));
+    root.invalidate();
     android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
     if(power!=null&&power.isInteractive())ageHandler.postDelayed(ageTick,1000);
   }

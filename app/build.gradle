@@ -1,9 +1,13 @@
 plugins { id 'com.android.application' }
+def trafficSdk = project.findProperty('senseTrafficSdk') == 'true'
+
 android {
  namespace 'dev.raf.radar'
  compileSdk 35
  defaultConfig { applicationId 'dev.raf.radar'; minSdk 28; targetSdk 35; versionCode = (project.findProperty('radarVersionCode') ?: '71').toInteger(); versionName '0.1.71-alpha'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
  buildFeatures { buildConfig true }
+ sourceSets.main.java.srcDir(trafficSdk ? 'src/traffic/java' : 'src/notraffic/java')
+ if (trafficSdk) sourceSets.main.assets.srcDir('src/traffic/assets')
  signingConfigs {
   release { if (System.getenv('RADAR_KEYSTORE')) { storeFile file(System.getenv('RADAR_KEYSTORE')); storePassword System.getenv('RADAR_STORE_PASSWORD'); keyAlias System.getenv('RADAR_KEY_ALIAS'); keyPassword System.getenv('RADAR_KEY_PASSWORD') } }
  }
@@ -11,6 +15,7 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ if (trafficSdk) implementation 'ru.dgis.sdk:sdk-map:14.1.0'
  implementation 'com.android.tools.build:apksig:8.7.3'
  implementation 'org.maplibre.gl:android-sdk:11.8.0'
  implementation 'androidx.core:core:1.13.1'

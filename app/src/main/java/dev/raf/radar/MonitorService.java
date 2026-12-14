@@ -15,6 +15,14 @@ public final class MonitorService extends Service implements LocationListener {
   private ScheduledExecutorService queue;
   private LocationManager locations;
   private Overlay overlay;
+  private TrafficSource traffic;
+  private void syncTraffic() {
+    if (store == null || !running || stopping) return;
+    boolean needed = store.prefs.getBoolean(TrafficBadge.ENABLED, false)
+        && (store.prefs.getBoolean("overlay", false) || store.prefs.getBoolean("pipEnabled", false));
+    if (needed && traffic == null && TrafficSource.available(this)) traffic = new TrafficSource(this);
+    if (!needed && traffic != null) { traffic.close(); traffic = null; }
+  }
   private android.net.ConnectivityManager connectivity;
   private android.net.ConnectivityManager.NetworkCallback networkCallback;
   private final List<CancellationSignal> currentFixes=new ArrayList<>();
@@ -41,6 +49,7 @@ public final class MonitorService extends Service implements LocationListener {
       Diagnostics.info("monitor","authorization_restored");
       tick();broadcast();
     });
+    if(TrafficBadge.ENABLED.equals(key)||"pipEnabled".equals(key)||"overlay".equals(key)) syncTraffic();
     if(key!=null&&java.util.Arrays.asList(Appearance.KEY,"scale","textScale","opacity","pipWindowActive","widgetUpdateTime","showTariff","dark","overlay","points","overlayPoint","widgetTariffs").contains(key))
       new Handler(Looper.getMainLooper()).post(()->{if(overlay!=null)overlay.refresh();});
     if(key!=null&&java.util.Arrays.asList("points","widgetTariffs","overlayPoint","overlay").contains(key)&&queue!=null)
@@ -124,6 +133,7 @@ public final class MonitorService extends Service implements LocationListener {
       return START_NOT_STICKY;
     }
     stopping=false;
+    syncTraffic();
     if (overlay != null) overlay.refresh();
     if(i!=null&&"user_start".equals(i.getAction())&&!announced){announced=true;cueHandler.post(()->{if(running&&!stopping)AppSounds.play(this,AppSounds.Event.MONITOR_READY);});}
     sendBroadcast(new Intent("dev.raf.radar.REFRESH").setPackage(getPackageName()));
@@ -342,6 +352,7 @@ public final class MonitorService extends Service implements LocationListener {
     }
     if (queue != null) queue.shutdownNow();
     if (locations != null) locations.removeUpdates(this);
+    if (traffic != null) { traffic.close(); traffic = null; }
     if (overlay != null) overlay.close();
     BrowserFare.releaseIfIdle();
     super.onDestroy();
