@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.location.Geocoder;
 import android.location.Location;
 import android.os.*;
@@ -40,6 +41,9 @@ public final class MainActivity extends Activity {
   int fg,bg,surface,muted,currentTab;
   LinearLayout root,cards,mapPanel,pointsPanel,settingsPanel,navigation;
   FrameLayout pages,mapFrame;
+  LinearLayout navigatorBar;
+  TextView navigatorTitle,navigatorDetail;
+  Button navigatorAction;
   MapView mapView; MapLibreMap map;
   TextView state,friendBadge;boolean socialPending;
   View pointSheet, pointDismiss, pointOverlay;
@@ -126,7 +130,7 @@ public final class MainActivity extends Activity {
   }
 
   void buildMap(Bundle saved){
-    mapPanel=column();mapFrame=new FrameLayout(this);mapPanel.addView(mapFrame,new LinearLayout.LayoutParams(-1,-1));pages.addView(mapPanel,new FrameLayout.LayoutParams(-1,-1));
+    mapPanel=column();mapFrame=new FrameLayout(this);mapPanel.addView(mapFrame,new LinearLayout.LayoutParams(-1,0,1));pages.addView(mapPanel,new FrameLayout.LayoutParams(-1,-1));
     mapView=new MapView(this);mapView.onCreate(saved);mapFrame.addView(mapView,new FrameLayout.LayoutParams(-1,-1));
     pointOverlay=new View(this){@Override protected void onDraw(Canvas c){
       if(map==null)return;
@@ -189,6 +193,7 @@ public final class MainActivity extends Activity {
     for(int i=0;i<icons.length;i++){View button=iconButton(icons[i],names[i],actions[i]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));lp.bottomMargin=dp(8);tools.addView(button,lp);if(i==2&&button instanceof FrameLayout){friendBadge=text("",9,Color.WHITE);friendBadge.setGravity(Gravity.CENTER);friendBadge.setBackground(shape(0xFFAB45FF,10));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.TOP|Gravity.END);((FrameLayout)button).addView(friendBadge,bp);FriendUi.badge(this);}}
     FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);tp.setMargins(0,dp(16),dp(16),0);mapFrame.addView(tools,tp);
     TextView loading=text("Загрузка карты…",12,fg);mapLoading=loading;pad(loading,12,8);loading.setBackground(shape(surface,12));FrameLayout.LayoutParams ll=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);ll.topMargin=dp(130);mapFrame.addView(loading,ll);
+    buildNavigatorBar();
     mapView.addOnDidFinishLoadingMapListener(()->loading.setVisibility(View.GONE));
     mapView.addOnDidFailLoadingMapListener(e->{loading.setVisibility(View.VISIBLE);loading.setText("Карта недоступна · повторить");loading.setOnClickListener(v->applyMapStyle());});
     mapView.getMapAsync(m->{map=m;applyMapStyle();m.getUiSettings().setCompassEnabled(false);
@@ -206,9 +211,57 @@ public final class MainActivity extends Activity {
       m.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(lat,lon),12.3));
     });
   }
+  boolean navigatorEnabled(){return !Appearance.lineage(this)&&store.prefs.getBoolean(NavigatorMonitor.ENABLED,false);}
+  void buildNavigatorBar(){
+    navigatorBar=row();
+    navigatorBar.setBackgroundColor(0xFF121315);
+    navigatorBar.setPadding(dp(16),dp(8),dp(12),dp(8));
+    LinearLayout copy=column();
+    navigatorTitle=RadarUi.text(this,"",14,0xFFF4F4F4,true);
+    navigatorDetail=text("",12,0xFFB4B7BD);
+    navigatorTitle.setAccessibilityHeading(true);
+    navigatorDetail.setPadding(0,dp(5),dp(6),0);
+    copy.addView(navigatorTitle);copy.addView(navigatorDetail);
+    navigatorBar.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+    navigatorAction=new Button(this);
+    navigatorAction.setAllCaps(false);navigatorAction.setTextSize(13);
+    navigatorAction.setMinimumHeight(dp(48));navigatorAction.setMinHeight(dp(48));
+    navigatorAction.setMinimumWidth(dp(92));navigatorAction.setMinWidth(dp(92));pad(navigatorAction,12,0);
+    navigatorAction.setOnClickListener(v->{toggleSenseMonitor();renderNavigator();});
+    navigatorBar.addView(navigatorAction,new LinearLayout.LayoutParams(-2,-2));
+    navigatorBar.setVisibility(View.GONE);
+    mapPanel.addView(navigatorBar,new LinearLayout.LayoutParams(-1,-2));
+  }
+  void renderNavigator(){
+    if(navigatorBar==null||!navigatorEnabled()||currentTab!=0)return;
+    boolean running=MonitorService.running;
+    boolean starting=!running&&(startAfterAccess||senseCommandPending&&senseDesired);
+    boolean stopping=running&&senseCommandPending&&!senseDesired;
+    Store.Reading reading=running&&!starting&&!stopping?store.lastWidgetReading():null;
+    NavigatorMonitor status=NavigatorMonitor.from(running,starting,stopping,reading==null?0:reading.time,
+        System.currentTimeMillis(),store.widgetCurrent(reading),
+        running&&!stopping?FareConnection.issue(this,store):"");
+    navigatorTitle.setText(status.title);
+    navigatorDetail.setText(status.detail);navigatorDetail.setTextColor(status.warning?0xFFFFCF93:0xFFB4B7BD);
+    navigatorAction.setEnabled(!stopping);
+    if(!status.action.contentEquals(navigatorAction.getText())){
+      navigatorAction.setText(status.action);
+      navigatorAction.setTextColor(status.starting?0xFF151515:0xFFF4F4F4);
+      navigatorAction.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x28FFFFFF),
+          RadarUi.shape(this,status.starting?0xFFFFCB62:0xFF2C2E32,12,status.starting?0:0xFF50535C),null));
+      pad(navigatorAction,12,0);
+    }
+  }
+  void updateNavigatorLayout(){
+    if(navigatorBar==null)return;
+    boolean use=navigatorEnabled();
+    navigatorBar.setVisibility(use?View.VISIBLE:View.GONE);
+    mapTitle.setVisibility(use?View.GONE:View.VISIBLE);
+    syncBrandLogo();renderNavigator();
+  }
   void applyMapStyle(){
     if(map==null)return;
-    try { java.io.InputStream in=getAssets().open(Appearance.lineage(this)?"map-lineage.json":dark?"map-dark.json":"map-light.json");java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);in.close();
+    try { java.io.InputStream in=getAssets().open(Appearance.lineage(this)?"map-lineage.json":navigatorEnabled()?"map-navigator.json":dark?"map-dark.json":"map-light.json");java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);in.close();
       String style=bytes.toString("UTF-8").replace("https://vector.openstreetmap.org/shortbread_v1/tilejson.json",store.prefs.getString("vectorTileJson","https://vector.openstreetmap.org/shortbread_v1/tilejson.json"));
       map.setStyle(new Style.Builder().fromJson(style),s->refreshMarkers());
     }catch(Exception e){toast("Не удалось открыть оформление карты");}
@@ -235,18 +288,19 @@ public final class MainActivity extends Activity {
     if(brandLogo==null)return;
     boolean fantasy=Appearance.lineage(this);
     boolean experimental=true;
-    if(!fantasy&&experimental&&!senseLogo.available()){experimental=false;store.prefs.edit().putBoolean("experimentalLogo",false).apply();toast("Не удалось загрузить SENSE. Восстановлен обычный логотип.");}
+    boolean navigator=navigatorEnabled();
+    if(!fantasy&&!navigator&&experimental&&!senseLogo.available()){experimental=false;store.prefs.edit().putBoolean("experimentalLogo",false).apply();toast("Не удалось загрузить SENSE. Восстановлен обычный логотип.");}
     if(MonitorService.running)senseStartPending=false;
     if(MonitorService.running==senseDesired)senseCommandPending=false;
-    classicBrand.setVisibility(fantasy||experimental?View.GONE:View.VISIBLE);
-    senseLogo.setVisibility(!fantasy&&experimental?View.VISIBLE:View.GONE);
+    classicBrand.setVisibility(fantasy||experimental||navigator?View.GONE:View.VISIBLE);
+    senseLogo.setVisibility(!fantasy&&!navigator&&experimental?View.VISIBLE:View.GONE);
     lineageLogo.setVisibility(fantasy?View.VISIBLE:View.GONE);
     lineageLogo.state(MonitorService.running,resumed&&currentTab==0&&fantasy);
     brandLogo.experimental(false);brandLogo.active(MonitorService.running);brandLogo.motionAllowed(false);
     if(pro!=null){pro.experimental(false);pro.motionAllowed(false);pro.setEnabled(!experimental);pro.setClickable(!experimental);}
-    senseLogo.state(MonitorService.running,resumed&&currentTab==0&&experimental&&!fantasy);
+    senseLogo.state(MonitorService.running,resumed&&currentTab==0&&experimental&&!fantasy&&!navigator);
     if(mapTitle!=null&&mapTitle.getLayoutParams() instanceof FrameLayout.LayoutParams){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapTitle.getLayoutParams();int left=dp(experimental?8:20),top=dp(experimental?8:18);if(lp.leftMargin!=left||lp.topMargin!=top){lp.leftMargin=left;lp.topMargin=top;mapTitle.setLayoutParams(lp);}}
-    if(mapLoading!=null){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapLoading.getLayoutParams();int top=dp(experimental?senseHeight+65:130);if(lp.topMargin!=top){lp.topMargin=top;mapLoading.setLayoutParams(lp);}}
+    if(mapLoading!=null){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapLoading.getLayoutParams();int top=dp(navigator?18:experimental?senseHeight+65:130);if(lp.topMargin!=top){lp.topMargin=top;mapLoading.setLayoutParams(lp);}}
   }
   @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(store!=null)updateViewing();}
   void updateViewing(){store.prefs.edit().putLong("viewingUntil",resumed&&hasWindowFocus()&&currentTab==0?System.currentTimeMillis()+15000:0).apply();}
@@ -256,7 +310,7 @@ public final class MainActivity extends Activity {
     if(cards==null)return;
     if(pro!=null)pro.active(MonitorService.running);
     syncBrandLogo();
-    syncWorkToggles();FriendUi.badge(this);
+    syncWorkToggles();FriendUi.badge(this);renderNavigator();
     if(state!=null){state.setText(MonitorService.running?"Мониторинг включён":"Мониторинг выключен");state.setTextColor(Appearance.lineage(this)?(MonitorService.running?LineageAtlasPalette.ON:LineageAtlasPalette.OFF):(MonitorService.running?0xFF99D641:muted));}
     cards.removeAllViews();
     for(Point p:store.points()){
@@ -501,7 +555,7 @@ public final class MainActivity extends Activity {
       catch(Exception e){senseCommandPending=false;toast("Не удалось выключить: "+e.getMessage());}
       handler.postDelayed(this::refreshCards,200);
     }
-    handler.postDelayed(()->{if(revision==senseClickRevision&&!MonitorService.running&&!startAfterAccess){if(senseDesired&&Appearance.lineage(this))lineageLogo.failure();senseStartPending=false;senseCommandPending=false;}},1500);
+    handler.postDelayed(()->{if(revision==senseClickRevision&&!MonitorService.running&&!startAfterAccess){if(senseDesired&&Appearance.lineage(this))lineageLogo.failure();senseStartPending=false;senseCommandPending=false;renderNavigator();}},1500);
   }
   void toggleMonitor(){
     if(MonitorService.running||startAfterAccess)stopMonitor();else{pendingOverlay=!store.prefs.getBoolean("pipEnabled",false);startMonitor();}
@@ -763,6 +817,7 @@ public final class MainActivity extends Activity {
     if(state==null)return;
     boolean fantasy=Appearance.lineage(this);
     if(mapFrame!=null)mapFrame.setForeground(fantasy?Appearance.mapFrame(this):null);
+    updateNavigatorLayout();
     // Center both children on the same axis, even when the status is wider than the emblem.
     if(mapTitle!=null)mapTitle.setGravity(fantasy?Gravity.CENTER_HORIZONTAL:Gravity.START);
     state.setGravity(fantasy?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
@@ -803,6 +858,10 @@ public final class MainActivity extends Activity {
     sizeSlider(controls,"Прозрачность","opacity",20,100);
     LinearLayout more=group(body,"Дополнительно");
     settingAction(more,"Темы",this::themes);
+    if(!Appearance.lineage(this))switchRow(more,"Чёрный навигатор (проба)",navigatorEnabled(),0,enabled->{
+      store.prefs.edit().putBoolean(NavigatorMonitor.ENABLED,enabled).apply();
+      hidePreview();updateNavigatorLayout();applyMapStyle();
+    }).setTag("navigator-trial-toggle");
     switchRow(more,"Время обновления точек",store.prefs.getBoolean("mapPointUpdateTime",false),0,enabled->{store.prefs.edit().putBoolean("mapPointUpdateTime",enabled).apply();refreshCards();});
     switchRow(more,"Делиться местоположением",store.prefs.getBoolean("shareLocation",false),0,enabled->{
       store.prefs.edit().putBoolean("shareLocation",enabled).apply();PresenceClient.sharingChanged(this);
