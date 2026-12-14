@@ -6,6 +6,7 @@ import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Geocoder;
+import android.location.Location;
 import android.os.*;
 import android.provider.Settings;
 import android.view.*;
@@ -22,8 +23,9 @@ public final class MainActivity extends Activity {
   MapGps mapGps;
   List<PresenceClient.Peer> peers=new ArrayList<>();
   Bitmap peerBitmap, nearbyPeerBitmap, offlinePeerBitmap;
-  AlertDialog nameDialog,friendsDialog,accountDialog;LinearLayout friendsRows;List<PresenceClient.Peer> friends=new ArrayList<>();RadarUi.RefreshIcon friendsRefreshIcon;boolean directoryError;long nextDirectory;boolean directoryPending;
-  long nextPresenceQuery;int presenceEpoch;boolean presenceQuery;
+  AlertDialog nameDialog,friendsDialog,accountDialog;LinearLayout friendsRows;List<PresenceClient.Peer> friends=new ArrayList<>();RadarUi.RefreshIcon friendsRefreshIcon;boolean directoryError;boolean directoryPending;
+  private static final int LOCATE_PERMISSION=53;
+  private final Paint peoplePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
 
   final StartupSound startupSound = new StartupSound();
   boolean startupSoundPending;
@@ -45,7 +47,7 @@ public final class MainActivity extends Activity {
   String selected="me";
   Handler handler=new Handler();
   static final String[] TARIFF_IDS={"econom"};
-  final Runnable refreshLoop=new Runnable(){public void run(){if(resumed){updateViewing();mapGps.start();refreshCards();refreshPeers();refreshFriends(false);handler.postDelayed(this,5000);}}};
+  final Runnable refreshLoop=new Runnable(){public void run(){if(resumed){updateViewing();mapGps.start();refreshCards();handler.postDelayed(this,5000);}}};
 
   boolean internalNavigation;
   @Override public void startActivityForResult(Intent intent,int code,Bundle options){internalNavigation=true;super.startActivityForResult(intent,code,options);}
@@ -127,21 +129,28 @@ public final class MainActivity extends Activity {
       if(peerBitmap==null)peerBitmap=locationIcon(false,true);
       if(offlinePeerBitmap==null)offlinePeerBitmap=locationIcon(false,false);
       if(nearbyPeerBitmap==null)nearbyPeerBitmap=nearbyPeerIcon();
+      long now=System.currentTimeMillis();
+      LocationState.Fix ownFix=LocationState.snapshot(store);
+      boolean ownFresh=FriendLocationPolicy.recent(ownFix.time,now,120_000);
       LatLng ownLocation=pointLocation(store.widgetPoint());
       PointF ownScreen=ownLocation==null?null:map.getProjection().toScreenLocation(ownLocation);
+      if(ownScreen!=null&&ownFresh)drawAccuracy(c,ownScreen,ownFix.lat,ownFix.accuracy,0x24E5C275);
       for(PresenceClient.Peer peer:peers){
-        if(!peer.hasLocation||!peer.retained()||peer.id.equals(own))continue;
+        if(!peer.mapVisible(now)||peer.id.equals(own))continue;
         PointF xy=map.getProjection().toScreenLocation(new LatLng(peer.lat,peer.lon));
-        // Keep the true coordinate; a wider purple ring remains visible around our gold dot.
-        Bitmap peerIcon=!peer.fresh()?offlinePeerBitmap:ownScreen!=null&&Math.hypot(xy.x-ownScreen.x,xy.y-ownScreen.y)<dp(18)?nearbyPeerBitmap:peerBitmap;
+        boolean near=ownScreen!=null&&Math.hypot(xy.x-ownScreen.x,xy.y-ownScreen.y)<dp(18);
+        boolean live=peer.liveOnMap(now);
+        // Keep the true coordinates. Only move the caption when icons overlap.
+        Bitmap peerIcon=!live?offlinePeerBitmap:near?nearbyPeerBitmap:peerBitmap;
+        if(live)drawAccuracy(c,xy,peer.lat,peer.accuracy,0x24AB45FF);
         c.drawBitmap(peerIcon,xy.x-peerIcon.getWidth()/2f,xy.y-peerIcon.getHeight()/2f,null);
-        drawPersonLabel(c,xy,peer.name,peer.fresh()?peer.locationAge():peer.status());
+        drawPersonLabel(c,xy,peer.name,peer.positionStatus(now),near);
       }
       for(Point p:store.points()){
         LatLng location=pointLocation(p);if(location==null)continue;
         PointF xy=map.getProjection().toScreenLocation(location);Bitmap icon=pointBitmaps.get(p.id);
-        if(icon!=null){PointF label=labelPosition(p,xy,icon);if(!p.dynamic){Paint pin=new Paint(Paint.ANTI_ALIAS_FLAG);pin.setColor(0xB3FFFFFF);pin.setStrokeWidth(dp(1));float edgeY=label.y+(xy.y>=label.y?1:-1)*icon.getHeight()/2f;c.drawLine(xy.x,xy.y,label.x,edgeY,pin);c.drawCircle(xy.x,xy.y,dp(3),pin);}c.drawBitmap(icon,label.x-icon.getWidth()/2f,label.y-icon.getHeight()/2f,null);}
-        if(p.dynamic)drawPersonLabel(c,xy,store.prefs.getString("profileName",""),null);
+        if(icon!=null){PointF label=labelPosition(p,xy,icon);if(!p.dynamic){Paint pin=new Paint(Paint.ANTI_ALIAS_FLAG);pin.setColor(0xB3FFFFFF);pin.setStrokeWidth(dp(1));float edgeY=label.y+(xy.y>=label.y?1:-1)*icon.getHeight()/2f;c.drawLine(xy.x,xy.y,label.x,edgeY,pin);c.drawCircle(xy.x,xy.y,dp(3),pin);}peoplePaint.setAlpha(p.dynamic&&!ownFresh?120:255);c.drawBitmap(icon,label.x-icon.getWidth()/2f,label.y-icon.getHeight()/2f,peoplePaint);peoplePaint.setAlpha(255);}
+        if(p.dynamic)drawPersonLabel(c,xy,store.prefs.getString("profileName",""),ownFresh?null:"GPS устарел",false);
       }
     }};pointOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     mapFrame.addView(pointOverlay,new FrameLayout.LayoutParams(-1,-1));
@@ -172,11 +181,13 @@ public final class MainActivity extends Activity {
       m.getUiSettings().setAttributionGravity(Gravity.BOTTOM|Gravity.END);m.getUiSettings().setLogoGravity(Gravity.BOTTOM|Gravity.START);
       m.addOnMapLongClickListener(pos->{Point p=new Point(UUID.randomUUID().toString(),"Новая точка",pos.getLatitude(),pos.getLongitude(),false);p.tariffs=new ArrayList<>(Collections.singletonList("econom"));edit(p);return true;});
       m.addOnMapClickListener(pos->{
-        Point hit=pointAt(m.getProjection().toScreenLocation(pos));if(hit!=null){edit(hit);return true;}
+        PointF screen=m.getProjection().toScreenLocation(pos);
+        Point hit=pointAt(screen);if(hit!=null&&!hit.dynamic){edit(hit);return true;}
+        PresenceClient.Peer peer=friendAt(screen);if(peer!=null){showWithFriend(peer);return true;}
+        if(hit!=null){edit(hit);return true;}
         hidePreview();return false;
       });
       m.addOnCameraMoveListener(()->pointOverlay.invalidate());
-      m.addOnCameraIdleListener(this::refreshPeers);
       double lat=Double.longBitsToDouble(store.prefs.getLong("lat",Double.doubleToLongBits(56.8389))),lon=Double.longBitsToDouble(store.prefs.getLong("lon",Double.doubleToLongBits(60.5975)));
       m.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(lat,lon),12.3));
     });
@@ -203,6 +214,7 @@ public final class MainActivity extends Activity {
     updateNavigation();
     syncBrandLogo();
     if(currentTab==2&&resumed)rebuildSettings();
+    PresenceClient.mapVisible(this,resumed&&currentTab==0);
     updateViewing();if(currentTab==0||currentTab==1){sendBroadcast(new Intent("dev.raf.radar.VIEWING").setPackage(getPackageName()));refreshCards();}
   }
   void syncBrandLogo(){
@@ -280,8 +292,11 @@ public final class MainActivity extends Activity {
   }
   LatLng pointLocation(Point p){
     if(!p.dynamic)return new LatLng(p.lat,p.lon);
-    if(store.prefs.getLong("gpsAt",0)==0)return null;
-    return new LatLng(Double.longBitsToDouble(store.prefs.getLong("lat",0)),Double.longBitsToDouble(store.prefs.getLong("lon",0)));
+    if(!Access.location(this))return null;
+    LocationState.Fix fix=LocationState.snapshot(store);
+    if(!FriendLocationPolicy.recent(fix.time,System.currentTimeMillis(),FriendLocationPolicy.POSITION_VISIBLE_MS)
+        ||!FriendLocationPolicy.valid(fix.lat,fix.lon))return null;
+    return new LatLng(fix.lat,fix.lon);
   }
   Point pointAt(PointF hit){
     java.util.List<Point> points=store.points();for(int i=points.size()-1;i>=0;i--){Point p=points.get(i);LatLng loc=pointLocation(p);if(loc==null)continue;
@@ -338,14 +353,40 @@ public final class MainActivity extends Activity {
     ring.setStrokeWidth(dp(3));ring.setColor(0xFFAB45FF);
     canvas.drawCircle(icon.getWidth()/2f,icon.getHeight()/2f,dp(15),ring);return icon;
   }
-  void refreshPeers(){
-    if(!resumed||currentTab!=0||map==null||presenceQuery||SystemClock.elapsedRealtime()<nextPresenceQuery)return;
-    nextPresenceQuery=SystemClock.elapsedRealtime()+30000;presenceQuery=true;int epoch=presenceEpoch;
-    org.maplibre.android.geometry.LatLngBounds b=map.getProjection().getVisibleRegion().latLngBounds;
-    PresenceClient.query(this,b.getLonWest(),b.getLatSouth(),b.getLonEast(),b.getLatNorth(),result->{
-      presenceQuery=false;if(resumed&&currentTab==0&&presenceEpoch==epoch){if(result!=null)peers=result;pointOverlay.invalidate();}
-    });
+  private PresenceClient.Peer friendAt(PointF hit){
+    PresenceClient.Peer result=null;double nearest=dp(21);
+    long now=System.currentTimeMillis();
+    for(PresenceClient.Peer peer:peers){
+      if(!peer.mapVisible(now))continue;
+      PointF xy=map.getProjection().toScreenLocation(new LatLng(peer.lat,peer.lon));
+      double distance=Math.hypot(hit.x-xy.x,hit.y-xy.y);
+      if(distance<nearest){nearest=distance;result=peer;}
+    }
+    return result;
   }
+
+  private void showWithFriend(PresenceClient.Peer peer){
+    long now=System.currentTimeMillis();
+    if(!peer.mapVisible(now)){toast(peer.positionStatus(now));return;}
+    if(map==null)return;
+    showTab(0);hidePreview();
+    LatLng target=new LatLng(peer.lat,peer.lon);
+    LocationState.Fix fix=LocationState.snapshot(store);
+    float[] distance={Float.POSITIVE_INFINITY};
+    if(Access.location(this)&&FriendLocationPolicy.recent(fix.time,now,120_000)&&FriendLocationPolicy.valid(fix.lat,fix.lon))
+      Location.distanceBetween(fix.lat,fix.lon,peer.lat,peer.lon,distance);
+    if(distance[0]>=50&&distance[0]<=50_000&&Math.abs(fix.lon-peer.lon)<180&&mapView.getWidth()>dp(144)&&mapView.getHeight()>dp(224)){
+      org.maplibre.android.geometry.LatLngBounds bounds=new org.maplibre.android.geometry.LatLngBounds.Builder()
+          .include(new LatLng(fix.lat,fix.lon)).include(target).build();
+      map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds,dp(56),dp(106),dp(72),dp(84)));
+    }else if(distance[0]<50){
+      // At walking distance avoid zooming into a single pixel or displacing either actual marker.
+      map.animateCamera(CameraUpdateFactory.newLatLngZoom(target,16));
+    }else map.animateCamera(CameraUpdateFactory.newLatLngZoom(target,15));
+    if(friendsDialog!=null&&friendsDialog.isShowing())friendsDialog.dismiss();
+    if(!peer.liveOnMap(now))toast(peer.name+" · "+peer.positionStatus(now));
+  }
+
   void syncScreenAwake(){
     if(resumed&&store.prefs.getBoolean("keepScreenOn",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -363,24 +404,49 @@ public final class MainActivity extends Activity {
       store.prefs.edit().putString("profileName",name).apply();PresenceClient.profileChanged(this);pointOverlay.invalidate();nameDialog.dismiss();if(currentTab==2)rebuildSettings();
     }));nameDialog.show();
   }
-  void drawPersonLabel(Canvas canvas,PointF xy,String name,String status){
-    if(name==null||name.isEmpty())return;Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);label.setTextSize(dp(10));label.setColor(0xB3FFFFFF);label.setTextAlign(Paint.Align.CENTER);
-    canvas.drawText(name,xy.x,xy.y+dp(24),label);if(status!=null){label.setTextSize(dp(9));canvas.drawText(status,xy.x,xy.y+dp(37),label);}
+  private void drawAccuracy(Canvas canvas,PointF xy,double latitude,double accuracy,int color){
+    if(!Double.isFinite(accuracy)||accuracy<=0||accuracy>500)return;
+    double radius=accuracy/map.getProjection().getMetersPerPixelAtLatitude(latitude);
+    if(!Double.isFinite(radius)||radius<dp(8)||radius>dp(140))return;
+    peoplePaint.setColor(color);
+    canvas.drawCircle(xy.x,xy.y,(float)radius,peoplePaint);
+    peoplePaint.setAlpha(255);
+  }
+  void drawPersonLabel(Canvas canvas,PointF xy,String name,String status,boolean above){
+    if(name==null||name.isEmpty())return;
+    peoplePaint.setTextSize(dp(10));peoplePaint.setTextAlign(Paint.Align.CENTER);
+    peoplePaint.setShadowLayer(dp(2),0,0,Color.BLACK);peoplePaint.setColor(Color.WHITE);
+    canvas.drawText(name,xy.x,xy.y+dp(above?-31:24),peoplePaint);
+    if(status!=null){peoplePaint.setTextSize(dp(9));canvas.drawText(status,xy.x,xy.y+dp(above?-19:37),peoplePaint);}
+    peoplePaint.clearShadowLayer();
   }
   void showFriends(){
     friendsRows=column();ScrollView scroll=new ScrollView(this);scroll.addView(friendsRows);
-    friendsDialog=new AlertDialog.Builder(this).setTitle("Друзья").setView(scroll).setNeutralButton("Обновить",null).setPositiveButton("Закрыть",null).create();AppSounds.ui(this,AppSounds.Event.MENU_OPEN);friendsDialog.show();friendsRefreshIcon=new RadarUi.RefreshIcon(this);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawables(friendsRefreshIcon,null,null,null);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawablePadding(dp(8));friendsDialog.setOnDismissListener(d->{AppSounds.ui(this,AppSounds.Event.MENU_CLOSE);if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(false);});friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->refreshFriends(true));renderFriends();refreshFriends(true);
+    friendsDialog=new AlertDialog.Builder(this).setTitle("Друзья").setView(scroll).setNeutralButton("Обновить",null).setPositiveButton("Закрыть",null).create();AppSounds.ui(this,AppSounds.Event.MENU_OPEN);friendsDialog.show();friendsRefreshIcon=new RadarUi.RefreshIcon(this);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawables(friendsRefreshIcon,null,null,null);friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setCompoundDrawablePadding(dp(8));friendsDialog.setOnDismissListener(d->{AppSounds.ui(this,AppSounds.Event.MENU_CLOSE);if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(false);});friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->refreshFriends());renderFriends();refreshFriends();
   }
-  void refreshFriends(boolean force){
+  void refreshFriends(){
     if(!resumed||friendsDialog==null||!friendsDialog.isShowing()||directoryPending)return;
-    renderFriends();if(!force&&SystemClock.elapsedRealtime()<nextDirectory)return;nextDirectory=SystemClock.elapsedRealtime()+30000;directoryPending=true;renderFriends();
+    directoryPending=true;renderFriends();
     PresenceClient.directory(this,result->{directoryPending=false;if(!isDestroyed()){directoryError=result==null;if(result!=null){friends=result;PresenceClient.cache(store,result);peers=new ArrayList<>(result);pointOverlay.invalidate();}renderFriends();}});
   }
   void renderFriends(){
-    if(friendsRows==null)return;if(friendsDialog!=null&&friendsDialog.isShowing()){android.widget.Button refresh=friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL);refresh.setEnabled(!directoryPending);refresh.setText(directoryPending?"Обновление…":"Обновить");if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(directoryPending);}friendsRows.removeAllViews();FriendUi.controls(this);FriendUi.badge(this);String own=PresenceClient.ownId(store);int count=0;
-    for(PresenceClient.Peer p:friends){if(p.id.equals(own)||!p.retained())continue;count++;LinearLayout line=row();line.setPadding(dp(20),dp(12),dp(20),dp(12));LinearLayout details=column();details.addView(text(p.name+" · ID "+p.id,14,fg));details.addView(text(p.fresh()?p.locationAge():p.status(),11,muted));line.addView(details,new LinearLayout.LayoutParams(0,-2,1));View dot=new View(this);dot.setBackground(shape(p.fresh()?0xFFAB45FF:0xFF92969F,12));line.addView(dot,new LinearLayout.LayoutParams(dp(10),dp(10)));line.setContentDescription(p.name+", "+p.status());line.setFocusable(true);line.setOnLongClickListener(v->{FriendUi.remove(this,p);return true;});line.setOnClickListener(v->{if(!p.hasLocation){toast("Пользователь ещё не передавал координаты");return;}if(map!=null){showTab(0);map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(p.lat,p.lon),15));peers=new ArrayList<>(friends);pointOverlay.invalidate();}friendsDialog.dismiss();});friendsRows.addView(line);}
+    if(friendsRows==null||friendsDialog==null||!friendsDialog.isShowing())return;if(friendsDialog.isShowing()){android.widget.Button refresh=friendsDialog.getButton(AlertDialog.BUTTON_NEUTRAL);refresh.setEnabled(!directoryPending);refresh.setText(directoryPending?"Обновление…":"Обновить");if(friendsRefreshIcon!=null)friendsRefreshIcon.loading(directoryPending);}friendsRows.removeAllViews();FriendUi.controls(this);FriendUi.badge(this);String own=PresenceClient.ownId(store);int count=0;
+    long now=System.currentTimeMillis();
+    for(PresenceClient.Peer p:friends){
+      if(p.id.equals(own)||!p.retained())continue;count++;
+      LinearLayout line=row();line.setPadding(dp(20),dp(12),dp(20),dp(12));line.setMinimumHeight(dp(56));
+      LinearLayout details=column();details.addView(text(p.name+" · ID "+p.id,14,fg));
+      String status=p.status()+" · "+p.positionStatus(now);
+      details.addView(text(status,11,muted));
+      line.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+      View dot=new View(this);dot.setBackground(shape(p.liveOnMap(now)?0xFFAB45FF:0xFF777B85,12));
+      line.addView(dot,new LinearLayout.LayoutParams(dp(10),dp(10)));
+      line.setContentDescription(p.name+", "+status);line.setFocusable(true);
+      line.setOnLongClickListener(v->{FriendUi.remove(this,p);return true;});
+      line.setOnClickListener(v->showWithFriend(p));friendsRows.addView(line);
+    }
     if(count>0){TextView hint=text("Удерживайте друга в списке, чтобы удалить",10,muted);pad(hint,20,8);friendsRows.addView(hint);}
-    if(directoryError){TextView retry=text("Не удалось обновить · повторить",12,muted);pad(retry,20,12);retry.setOnClickListener(v->refreshFriends(true));friendsRows.addView(retry);}
+    if(directoryError){TextView retry=text("Не удалось обновить · повторить",12,muted);pad(retry,20,12);retry.setOnClickListener(v->refreshFriends());friendsRows.addView(retry);}
     if(count==0&&!directoryError){TextView empty=text(directoryPending?"Загрузка…":"Пока нет друзей. Добавьте друга по ID — он должен подтвердить запрос",13,muted);pad(empty,20,20);friendsRows.addView(empty);}
   }
   void toggleSenseMonitor(){
@@ -458,6 +524,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int r, String[] p, int[] g) {
     super.onRequestPermissionsResult(r, p, g);
+    if(r==LOCATE_PERMISSION){if(Access.location(this))locate();else toast("Для кнопки геолокации нужно разрешить точное местоположение");return;}
     access.result(r);
   }
 
@@ -467,22 +534,17 @@ public final class MainActivity extends Activity {
   }
 
   void locate() {
-    if (!Access.location(this)) {
-      startMonitor();
-      return;
+    if(!Access.location(this)){
+      requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
+          android.Manifest.permission.ACCESS_FINE_LOCATION},LOCATE_PERMISSION);return;
     }
-    long age = System.currentTimeMillis() - store.prefs.getLong("gpsAt", 0);
-    if (age > 120000) {
-      toast("Ожидаем свежую геопозицию. Проверьте, что GPS включён.");
-      return;
+    LocationState.Fix fix=LocationState.snapshot(store);
+    if(!FriendLocationPolicy.recent(fix.time,System.currentTimeMillis(),120_000)
+        ||!FriendLocationPolicy.valid(fix.lat,fix.lon)){
+      mapGps.refresh();
+      toast("Ожидаем свежую геопозицию. Проверьте, что GPS включён.");return;
     }
-    if (map != null)
-      map.animateCamera(
-          CameraUpdateFactory.newLatLngZoom(
-              new LatLng(
-                  Double.longBitsToDouble(store.prefs.getLong("lat", 0)),
-                  Double.longBitsToDouble(store.prefs.getLong("lon", 0))),
-              14));
+    if(map!=null)map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(fix.lat,fix.lon),14));
   }
 
   void addPoint() {
@@ -706,6 +768,8 @@ public final class MainActivity extends Activity {
     switchRow(more,"Делиться местоположением",store.prefs.getBoolean("shareLocation",false),0,enabled->{
       store.prefs.edit().putBoolean("shareLocation",enabled).apply();PresenceClient.sharingChanged(this);
     });
+    TextView sharingHint=text("Только подтверждённым друзьям. При выключении точка удалится с сервера, когда будет связь.",11,muted);
+    sharingHint.setPadding(0,0,0,dp(8));more.addView(sharingHint);
     switchRow(more,"Не выключать экран",store.prefs.getBoolean("keepScreenOn",false),0,enabled->{store.prefs.edit().putBoolean("keepScreenOn",enabled).apply();syncScreenAwake();});
     switchRow(more,"Звук",Appearance.sounds(this),0,enabled->{store.prefs.edit().putBoolean(Appearance.lineage(this)?"lineageSounds":"sounds",enabled).apply();if(!enabled){AppSounds.stop();startupSound.stop();}});
     LinearLayout updates=group(body,"Обновление");
@@ -767,9 +831,9 @@ public final class MainActivity extends Activity {
     super.onResume();internalNavigation=false;
     Diagnostics.foreground=true;Diagnostics.worker.execute(Diagnostics::check);
     mapView.onResume();
-    resumed = true;if(currentTab==2)rebuildSettings();syncBrandLogo();syncScreenAwake();PresenceClient.reconcile(this);PresenceClient.screen(this,true);
+    resumed = true;if(currentTab==2)rebuildSettings();syncBrandLogo();syncScreenAwake();PresenceClient.screen(this,true);PresenceClient.mapVisible(this,currentTab==0);
     if(!AccountClient.active(store))handler.post(()->AccountUi.choose(this));else if(store.prefs.getString("profileName","").isEmpty())handler.post(()->editName(true));
-    mapGps.start();nextPresenceQuery=0;
+    mapGps.start();
     if (startupSoundPending) {
       startupSoundPending = false;
       startupSound.play(this, Appearance.sounds(this));
@@ -784,7 +848,7 @@ public final class MainActivity extends Activity {
   protected void onPause() {
     Diagnostics.foreground=false;
     resumed = false;syncBrandLogo();syncScreenAwake();
-    presenceEpoch++;mapGps.stop();PresenceClient.screen(this,false);
+    mapGps.stop();PresenceClient.screen(this,false);
     store.prefs.edit().putLong("viewingUntil", 0).apply();
     handler.removeCallbacks(refreshLoop);
     mapView.onPause();

@@ -15,66 +15,110 @@ final class PresenceClient {
   static final String LEGACY="https://radar-presence.vercel.app/api/presence";
   static final String ENDPOINT="https://radar-presence.vercel.app/api/members";
   private static final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
-  private static final ExecutorService readers=Executors.newSingleThreadExecutor();
+  static final String CLEAR_OWNER="friendPositionClearOwner";
   private static ScheduledFuture<?> publishing;
-  private static volatile long nextPublish;
-  private static volatile boolean screenVisible;
-  private static volatile long nextDirectorySync;
-  private static volatile boolean syncing,accountPublishing;
-  private static final Handler main=new Handler(Looper.getMainLooper());
+  private static volatile boolean screenVisible,mapVisible;
+  private static boolean syncing,accountPublishing;
+  private static long nextDirectorySync,nextClearAttempt;
+  private static int activeOwner,attemptGeneration;
+  private static long lastAttempt=-1;
+  private static LocationState.Fix lastSent;
+
   static synchronized void start(Context c){
     if(publishing!=null)return;
-    Context app=c.getApplicationContext();nextPublish=0;
-    publishing=worker.scheduleWithFixedDelay(()->{publish(app);syncDirectory(app);},0,5,TimeUnit.SECONDS);
+    Context app=c.getApplicationContext();
+    publishing=worker.scheduleWithFixedDelay(()->{
+      try{publish(app);syncDirectory(app);}
+      catch(RuntimeException e){Diagnostics.error("presence","cycle_failed",e,0,-1,-1,null);}
+    },0,5,TimeUnit.SECONDS);
   }
   private static void syncDirectory(Context c){
-    long now=SystemClock.elapsedRealtime();if(syncing||now<nextDirectorySync)return;
-    syncing=true;nextDirectorySync=now+30000;
-    directory(c,result->{syncing=false;if(result!=null){cache(new Store(c),result);c.sendBroadcast(new Intent("dev.raf.radar.PEERS").setPackage(c.getPackageName()));}});
+    Store s=new Store(c);
+    int owner=s.prefs.getInt("accountId",0);
+    long now=SystemClock.elapsedRealtime();
+    if(owner<=0||syncing||now<nextDirectorySync||!FareConnection.online(c))return;
+    syncing=true;nextDirectorySync=now+(mapVisible?FriendLocationPolicy.MAP_POLL_MS:FriendLocationPolicy.BACKGROUND_POLL_MS);
+    directory(c,result->worker.execute(()->{
+      syncing=false;
+      if(result!=null&&new Store(c).prefs.getInt("accountId",0)==owner)
+        c.sendBroadcast(new Intent("dev.raf.radar.PEERS").setPackage(c.getPackageName()));
+    }));
   }
-  static void screen(Context c,boolean visible){screenVisible=visible;if(visible)start(c);else if(!MonitorService.running)stop(c);}
+  static void mapVisible(Context c,boolean visible){
+    if(mapVisible==visible)return;
+    mapVisible=visible;
+    if(visible){Context app=c.getApplicationContext();worker.execute(()->{nextDirectorySync=0;syncDirectory(app);});}
+  }
+  static void screen(Context c,boolean visible){screenVisible=visible;if(visible)start(c);else{mapVisible(c,false);if(!MonitorService.running)stop(c);}}
   static synchronized void stop(Context c){
     if(screenVisible)return;
     if(publishing!=null){publishing.cancel(false);publishing=null;}
-    if(new Store(c).prefs.getBoolean("shareLocation",false))offline(c);else withdraw(c);
+    if(new Store(c).prefs.getBoolean("shareLocation",false))offline(c);
   }
+
   static void sharingChanged(Context c){
-    if(!new Store(c).prefs.getBoolean("shareLocation",false))withdraw(c);
-    else{new Store(c).prefs.edit().putBoolean("presenceDeletePending",false).apply();nextPublish=0;worker.execute(()->publish(c.getApplicationContext()));}
+    Context app=c.getApplicationContext();
+    Store s=new Store(app);int owner=s.prefs.getInt("accountId",0);
+    if(!s.prefs.getBoolean("shareLocation",false)&&owner>0){
+      s.prefs.edit().putInt(CLEAR_OWNER,owner).apply();
+    }
+    worker.execute(()->{lastSent=null;lastAttempt=-1;nextClearAttempt=0;publish(app);});
   }
+
   private static void publish(Context c){
-    Store s=new Store(c);if(!AccountClient.active(s))return;long now=SystemClock.elapsedRealtime();
-    if(s.prefs.getBoolean("presenceDeletePending",false)){if(now>=nextPublish){nextPublish=now+30000;withdraw(c);}return;}
-    if((!MonitorService.running&&!screenVisible) || !s.prefs.getBoolean("shareLocation",false) || !Access.location(c) || !LocationState.fresh(s))return;
+    Store s=new Store(c);int owner=s.prefs.getInt("accountId",0);
+    if(owner!=activeOwner){
+      activeOwner=owner;attemptGeneration++;accountPublishing=false;
+      lastSent=null;lastAttempt=-1;nextClearAttempt=0;nextDirectorySync=0;
+    }
+    if(owner<=0||accountPublishing||!FareConnection.online(c))return;
+    long now=SystemClock.elapsedRealtime();
+    if(FriendLocationPolicy.clearApplies(owner,s.prefs.getInt(CLEAR_OWNER,0))){
+      if(now<nextClearAttempt)return;
+      nextClearAttempt=now+FriendLocationPolicy.BACKGROUND_POLL_MS;
+      accountPublishing=true;int generation=attemptGeneration;
+      AccountClient.call(c,AccountClient.action("clear-position"),(data,error)->worker.execute(()->{
+        if(generation!=attemptGeneration)return;
+        accountPublishing=false;
+        Store current=new Store(c);
+        if(error==null&&current.prefs.getInt("accountId",0)==owner&&current.prefs.getInt(CLEAR_OWNER,0)==owner){
+          current.prefs.edit().remove(CLEAR_OWNER).apply();
+          if(current.prefs.getBoolean("shareLocation",false))publish(c);
+        }
+      }));
+      return;
+    }
+    if((!MonitorService.running&&!screenVisible)||!s.prefs.getBoolean("shareLocation",false)||!Access.location(c))return;
     if(s.prefs.getString("profileName","").isEmpty())return;
-    if(now<nextPublish||accountPublishing)return;nextPublish=now+30000;
+    LocationState.Fix fix=LocationState.snapshot(s);
+    if(!FriendLocationPolicy.valid(fix.lat,fix.lon)||!FriendLocationPolicy.recent(fix.time,System.currentTimeMillis(),120_000))return;
+    float[] distance={0};
+    if(lastSent!=null)android.location.Location.distanceBetween(lastSent.lat,lastSent.lon,fix.lat,fix.lon,distance);
+    if(!FriendLocationPolicy.shouldSend(lastAttempt,now,lastSent==null?0:lastSent.time,fix.time,distance[0],
+        lastSent==null?0:lastSent.accuracy,fix.accuracy))return;
     try{
-      JSONObject body=new JSONObject().put("revision",revision(s)).put("lat",Double.longBitsToDouble(s.prefs.getLong("lat",0)))
-          .put("lon",Double.longBitsToDouble(s.prefs.getLong("lon",0))).put("accuracy",s.prefs.getFloat("accuracy",500))
-          .put("observedAt",s.prefs.getLong("gpsAt",0)).put("name",s.prefs.getString("profileName",""));
-      if(AccountClient.active(s)){body.put("action","position");accountPublishing=true;AccountClient.call(c,body,(data,error)->accountPublishing=false);return;}
-      request("PUT",ENDPOINT,body,token(s));
-      s.prefs.edit().putBoolean("presencePublished",true).apply();
-    }catch(Exception e){Diagnostics.error("presence","sync_failed",e,0,-1,-1,null); }
+      JSONObject body=AccountClient.action("position").put("lat",fix.lat).put("lon",fix.lon)
+          .put("accuracy",fix.accuracy).put("observedAt",fix.time);
+      accountPublishing=true;lastAttempt=now;int generation=attemptGeneration;
+      AccountClient.call(c,body,(data,error)->worker.execute(()->{
+        if(generation!=attemptGeneration)return;
+        accountPublishing=false;
+        if(error==null)lastSent=fix;
+      }));
+    }catch(JSONException e){Diagnostics.error("presence","sync_failed",e,0,-1,-1,null);}
   }
-  static void withdraw(Context c){
-    if(AccountClient.active(new Store(c))){offline(c);return;}
-    Context app=c.getApplicationContext();new Store(app).prefs.edit().putBoolean("presenceDeletePending",true).apply();worker.execute(()->{
-      Store s=new Store(app);String secret=s.prefs.getString("presenceToken",null);if(secret==null)return;
-      try{request("DELETE",ENDPOINT,new JSONObject().put("revision",revision(s)),secret);
-        s.prefs.edit().putBoolean("presencePublished",false).putBoolean("presenceDeletePending",false).apply();
-      }catch(Exception e){Diagnostics.error("presence","withdraw_failed",e,0,-1,-1,null); }
-    });
-  }
-  static void reconcile(Context c){}
   static void profileChanged(Context c){
     Context app=c.getApplicationContext();worker.execute(()->{Store s=new Store(app);try{request("POST",ENDPOINT,new JSONObject().put("revision",revision(s)).put("name",s.prefs.getString("profileName","")),token(s));}catch(Exception ignored){}});
-    nextPublish=0;
   }
-  static void offline(Context c){
-    if(AccountClient.active(new Store(c))){AccountClient.call(c,AccountClient.action("offline"),(data,error)->{});return;}
-    Context app=c.getApplicationContext();worker.execute(()->{Store s=new Store(app);String secret=s.prefs.getString("presenceToken",null);if(secret==null)return;
-      try{request("POST",ENDPOINT,new JSONObject().put("revision",revision(s)).put("offline",true),secret);}catch(Exception ignored){}
+  private static void offline(Context c){
+    Store s=new Store(c);
+    if(AccountClient.active(s)){
+      if(!FriendLocationPolicy.clearApplies(s.prefs.getInt("accountId",0),s.prefs.getInt(CLEAR_OWNER,0)))
+        AccountClient.call(c,AccountClient.action("offline"),(data,error)->{});
+      return;
+    }
+    Context app=c.getApplicationContext();worker.execute(()->{Store local=new Store(app);String secret=local.prefs.getString("presenceToken",null);if(secret==null)return;
+      try{request("POST",ENDPOINT,new JSONObject().put("revision",revision(local)).put("offline",true),secret);}catch(Exception ignored){}
     });
   }
   static void directory(Context c,Result callback){if(AccountClient.active(new Store(c))){AccountClient.refresh(c,callback);return;}callback.ready(Collections.emptyList());}
@@ -95,12 +139,37 @@ final class PresenceClient {
     catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
   }
   static final class Peer {
-    final String id,name;final double lat,lon;final long observedAt,lastSeen;final boolean offline,hasLocation,privateAccount;
-    Peer(JSONObject p)throws JSONException{id=p.getString("id");hasLocation=p.optBoolean("hasLocation",p.has("lat")&&p.has("lon"));privateAccount=p.optBoolean("private",false);lat=p.optDouble("lat",0);lon=p.optDouble("lon",0);observedAt=p.optLong("observedAt",0);name=p.optString("name","Пользователь "+id.substring(0,Math.min(6,id.length())));lastSeen=p.optLong("lastSeen",observedAt);offline=p.optBoolean("offline",false);}
-    boolean fresh(){long age=System.currentTimeMillis()-lastSeen;return !offline&&age>=-5000&&age<120000;}
-    boolean retained(){if(privateAccount)return true;long age=System.currentTimeMillis()-lastSeen;return age>=-5000&&age<7L*86400000;}
+    final String id,name;
+    final double lat,lon,accuracy;
+    final long observedAt,lastSeen;
+    final boolean offline,hasLocation,privateAccount;
+    Peer(JSONObject p)throws JSONException{
+      id=p.getString("id");
+      lat=p.optDouble("lat",Double.NaN);lon=p.optDouble("lon",Double.NaN);
+      observedAt=p.optLong("observedAt",0);
+      hasLocation=p.optBoolean("hasLocation",p.has("lat")&&p.has("lon"))&&FriendLocationPolicy.valid(lat,lon)&&observedAt>0;
+      accuracy=p.optDouble("accuracy",Double.NaN);
+      privateAccount=p.optBoolean("private",false);
+      name=p.optString("name","Пользователь "+id.substring(0,Math.min(6,id.length())));
+      lastSeen=p.optLong("lastSeen",observedAt);offline=p.optBoolean("offline",false);
+    }
+    boolean fresh(){return !offline&&FriendLocationPolicy.recent(lastSeen,System.currentTimeMillis(),120_000);}
+    boolean retained(){return privateAccount||FriendLocationPolicy.recent(lastSeen,System.currentTimeMillis(),7L*86400000);}
+    boolean mapVisible(long now){return hasLocation&&FriendLocationPolicy.recent(observedAt,now,FriendLocationPolicy.POSITION_VISIBLE_MS);}
+    boolean liveOnMap(long now){return hasLocation&&FriendLocationPolicy.live(offline,lastSeen,observedAt,now);}
     String locationAge(){return ReadingAge.label(observedAt,System.currentTimeMillis());}
-    JSONObject json()throws JSONException{return new JSONObject().put("id",id).put("name",name).put("lat",lat).put("lon",lon).put("observedAt",observedAt).put("lastSeen",lastSeen).put("offline",offline).put("hasLocation",hasLocation).put("private",privateAccount);}
+    String positionStatus(long now){
+      if(!hasLocation)return "Нет геопозиции";
+      if(!mapVisible(now))return "Координаты устарели";
+      long seconds=Math.max(0,(now-observedAt)/1000);
+      String age=seconds<60?seconds+" с":(seconds/60)+" мин";
+      return (liveOnMap(now)?"GPS ":"Где был: ")+age+" назад";
+    }
+    JSONObject json()throws JSONException{
+      JSONObject out=new JSONObject().put("id",id).put("name",name).put("lastSeen",lastSeen).put("offline",offline).put("hasLocation",hasLocation).put("private",privateAccount);
+      if(hasLocation){out.put("lat",lat).put("lon",lon).put("observedAt",observedAt);if(Double.isFinite(accuracy))out.put("accuracy",accuracy);}
+      return out;
+    }
     String status(){if(fresh())return "В сети";long age=Math.max(0,(System.currentTimeMillis()-lastSeen)/1000);String unit="с";if(age>=86400){age/=86400;unit="д";}else if(age>=3600){age/=3600;unit="ч";}else if(age>=60){age/=60;unit="м";}return "Был в сети "+age+" "+unit+" назад";}
   }
   static void cache(Store s,List<Peer> peers){
@@ -113,21 +182,6 @@ final class PresenceClient {
     }catch(JSONException ignored){}return peers;
   }
   interface Result{void ready(List<Peer> peers);}
-  static void query(Context c,double west,double south,double east,double north,Result callback){
-    if(AccountClient.active(new Store(c))){AccountClient.refresh(c,callback);return;}
-    callback.ready(Collections.emptyList());
-  }
-  private static void queryUrl(String url,Result callback){
-    readers.execute(()->{List<Peer> peers=new ArrayList<>();
-      try{
-        JSONArray points=new JSONObject(request("GET",url,null,null)).getJSONArray("points");
-        for(int i=0;i<Math.min(200,points.length());i++){
-          try{Peer p=new Peer(points.getJSONObject(i));if(p.retained()&&Double.isFinite(p.lat)&&Double.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)peers.add(p);}catch(JSONException ignored){ /* A bad record must not discard every user. */ }
-        }
-      }catch(Exception e){Diagnostics.error("friends","refresh_failed",e,0,-1,-1,null);main.post(()->callback.ready(null));return;}
-      main.post(()->callback.ready(peers));
-    });
-  }
   static String request(String method,String url,JSONObject body,String secret)throws Exception{
     long started=SystemClock.elapsedRealtime();HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
     connection.setConnectTimeout(15000);connection.setReadTimeout(25000);connection.setInstanceFollowRedirects(false);connection.setRequestMethod(method);

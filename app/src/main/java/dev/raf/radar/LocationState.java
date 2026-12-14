@@ -6,6 +6,19 @@ import java.util.Collections;
 
 /** Shared foreground/service GPS cache; the fix's original age is preserved. */
 final class LocationState {
+  static final class Fix {
+    final double lat,lon;
+    final float accuracy;
+    final long time;
+    Fix(double lat,double lon,float accuracy,long time){this.lat=lat;this.lon=lon;this.accuracy=accuracy;this.time=time;}
+  }
+
+  static synchronized Fix snapshot(Store s) {
+    return new Fix(Double.longBitsToDouble(s.prefs.getLong("lat",0)),
+        Double.longBitsToDouble(s.prefs.getLong("lon",0)),s.prefs.getFloat("accuracy",500),
+        s.prefs.getLong("gpsAt",0));
+  }
+
   static boolean fresh(Store s) {
     long age=System.currentTimeMillis()-s.prefs.getLong("gpsAt",0);
     return s.prefs.getLong("gpsAt",0)>0 && age>=0 && age<120000;
