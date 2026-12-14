@@ -16,10 +16,16 @@ public final class MonitorService extends Service implements LocationListener {
   private LocationManager locations;
   private Overlay overlay;
   private TrafficSource traffic;
+  static final int MONITOR_NOTIFICATION_ID=1;
+  private static final String MONITOR_CHANNEL="monitor";
+  private NotificationManager notifications;
+  private String lastLockScreenLine;
+  private final Runnable lockScreenRefresh=this::refreshLockScreenNotification;
   private void syncTraffic() {
     if (store == null || !running || stopping) return;
-    boolean needed = store.prefs.getBoolean(TrafficBadge.ENABLED, false)
-        && (store.prefs.getBoolean("overlay", false) || store.prefs.getBoolean("pipEnabled", false));
+    boolean needed=LockScreenLine.needsTraffic(store.prefs.getBoolean(LockScreenLine.ENABLED,false),
+        store.prefs.getBoolean(TrafficBadge.ENABLED,false),store.prefs.getBoolean("overlay",false),
+        store.prefs.getBoolean("pipEnabled",false));
     if (needed && traffic == null) traffic = new TrafficSource();
     if (!needed && traffic != null) { traffic.close(); traffic = null; }
   }
@@ -74,7 +80,8 @@ public final class MonitorService extends Service implements LocationListener {
       Diagnostics.info("monitor","authorization_restored");
       tick();broadcast();
     });
-    if(TrafficBadge.ENABLED.equals(key)||"pipEnabled".equals(key)||"overlay".equals(key)) syncTraffic();
+    if(LockScreenLine.ENABLED.equals(key)||TrafficBadge.ENABLED.equals(key)||"pipEnabled".equals(key)||"overlay".equals(key))
+      cueHandler.post(()->{syncTraffic();if(LockScreenLine.ENABLED.equals(key))refreshLockScreenNotification();});
     if(OVERLAY_KEYS.contains(key)) cueHandler.post(this::refreshOverlay);
     if("points".equals(key)||"overlay".equals(key)) runSoon(this::tick);
   };
@@ -94,28 +101,11 @@ public final class MonitorService extends Service implements LocationListener {
     super.onCreate();
     if (!Access.monitorReady(this)) { Diagnostics.once("permissions","monitor_unavailable",true); stopSelf(); return; }
     store = new Store(this);
-    NotificationManager nm = getSystemService(NotificationManager.class);
-    nm.createNotificationChannel(
-        new NotificationChannel("monitor", "Мониторинг", NotificationManager.IMPORTANCE_LOW));
-    nm.createNotificationChannel(
-        new NotificationChannel("alerts", "Надбавки", NotificationManager.IMPORTANCE_DEFAULT));
-    Intent stop = new Intent(this, MonitorService.class).setAction("stop");
-    Notification n =
-        new Notification.Builder(this, "monitor")
-            .setSmallIcon(dev.raf.radar.R.drawable.ic_radar)
-            .setContentTitle("Радар · мониторинг включён")
-            .setContentText("Очередь точек · остановка в любой момент")
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(
-                new Notification.Action.Builder(
-                        null,
-                        "Остановить",
-                        PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE))
-                    .build())
-            .build();
-    startForeground(1, n);
+    notifications=getSystemService(NotificationManager.class);
+    notifications.createNotificationChannel(new NotificationChannel(MONITOR_CHANNEL,"Мониторинг",NotificationManager.IMPORTANCE_LOW));
+    notifications.createNotificationChannel(new NotificationChannel("alerts","Надбавки",NotificationManager.IMPORTANCE_DEFAULT));
+    lastLockScreenLine=currentLockScreenLine();
+    startForeground(MONITOR_NOTIFICATION_ID,monitorNotification(lastLockScreenLine));
     running = true;
     store.prefs.edit().putBoolean("diagMonitorExpected",true).putLong("diagMonitorSince",System.currentTimeMillis()).putLong("diagTickAt",System.currentTimeMillis()).apply();
     Diagnostics.info("monitor","started");
@@ -145,6 +135,38 @@ public final class MonitorService extends Service implements LocationListener {
     }catch(RuntimeException unavailable){Diagnostics.error("network","monitor_callback_unavailable",unavailable,0,-1,-1,null);}
   }
 
+  private String currentLockScreenLine() {
+    if(!store.prefs.getBoolean(LockScreenLine.ENABLED,false))return null;
+    Store.Reading reading=store.lastWidgetReading();
+    return LockScreenLine.format(reading==null?null:reading.rub,store.widgetCurrent(reading),TrafficSource.score());
+  }
+
+  private Notification monitorNotification(String line) {
+    Intent stop=new Intent(this,MonitorService.class).setAction("stop");
+    Notification.Builder builder=new Notification.Builder(this,MONITOR_CHANNEL)
+        .setSmallIcon(R.drawable.ic_radar)
+        .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+        .setVisibility(line==null?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC)
+        .setContentTitle(line==null?"Sense PRO · мониторинг включён":line)
+        .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE))
+        .addAction(new Notification.Action.Builder(null,"Остановить",
+            PendingIntent.getService(this,0,stop,PendingIntent.FLAG_IMMUTABLE)).build());
+    if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+    return builder.build();
+  }
+
+  private void refreshLockScreenNotification() {
+    cueHandler.removeCallbacks(lockScreenRefresh);
+    if(!running||stopping||store==null)return;
+    String line=currentLockScreenLine();
+    if(!Objects.equals(lastLockScreenLine,line)){
+      notifications.notify(MONITOR_NOTIFICATION_ID,monitorNotification(line));
+      lastLockScreenLine=line;
+    }
+    // Clear stale values even when the network is down or no location callback arrives.
+    if(line!=null)cueHandler.postDelayed(lockScreenRefresh,5000);
+  }
+
   @Override
   public int onStartCommand(Intent i, int flags, int id) {
     if (store == null || !Access.monitorReady(this)) { stopSelf(); return START_NOT_STICKY; }
@@ -155,6 +177,7 @@ public final class MonitorService extends Service implements LocationListener {
     }
     stopping=false;
     syncTraffic();
+    refreshLockScreenNotification();
     if (overlay != null) overlay.refresh();
     if(i!=null&&"user_start".equals(i.getAction())&&!announced){announced=true;cueHandler.post(()->{if(running&&!stopping)AppSounds.play(this,AppSounds.Event.MONITOR_READY);});}
     sendBroadcast(new Intent("dev.raf.radar.REFRESH").setPackage(getPackageName()));
@@ -331,7 +354,10 @@ public final class MonitorService extends Service implements LocationListener {
 
   private void broadcast() {
     sendBroadcast(new Intent("dev.raf.radar.REFRESH").setPackage(getPackageName()));
-    cueHandler.post(this::refreshOverlay);
+    cueHandler.post(()->{
+      refreshOverlay();
+      if(store!=null&&store.prefs.getBoolean(LockScreenLine.ENABLED,false))refreshLockScreenNotification();
+    });
   }
 
   @Override
@@ -356,6 +382,7 @@ public final class MonitorService extends Service implements LocationListener {
     if(store!=null&&store.prefs.getBoolean("diagMonitorExpected",false))Diagnostics.error("monitor","unexpected_stop",null,0,-1,-1,null);
     else Diagnostics.info("monitor","stopped");
     stopping=true;running = false;cueHandler.removeCallbacksAndMessages(null);
+    if(notifications!=null)stopForeground(STOP_FOREGROUND_REMOVE);
     for(CancellationSignal signal:currentFixes)signal.cancel();currentFixes.clear();
     if(networkRegistered)try{connectivity.unregisterNetworkCallback(networkCallback);}
     catch(IllegalArgumentException alreadyRemoved){/* callback no longer registered */}

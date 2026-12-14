@@ -857,6 +857,10 @@ public final class MainActivity extends Activity {
       if(enabled){store.prefs.edit().putBoolean("pipEnabled",false).apply();pendingOverlay=true;if(MonitorService.running&&Settings.canDrawOverlays(this)){store.prefs.edit().putBoolean("overlay",true).apply();pendingOverlay=false;}else startMonitor();}else store.prefs.edit().putBoolean("overlay",false).apply();syncWorkToggles();
     });
 
+    switchRow(widget,LockScreenLine.SETTING,store.prefs.getBoolean(LockScreenLine.ENABLED,false),0,
+        enabled->store.prefs.edit().putBoolean(LockScreenLine.ENABLED,enabled).apply());
+    TextView lockHint=text("Надбавка и пробки в уведомлении, пока мониторинг включён. Могут быть видны без разблокировки.",11,muted);
+    lockHint.setPadding(0,0,0,dp(6));widget.addView(lockHint);
     switchRow(widget,"Время обновления",store.prefs.getBoolean("widgetUpdateTime",false),0,enabled->store.prefs.edit().putBoolean("widgetUpdateTime",enabled).apply());
     switchRow(widget,"Пробки на виджете",store.prefs.getBoolean(TrafficBadge.ENABLED,false),0,
         enabled->store.prefs.edit().putBoolean(TrafficBadge.ENABLED,enabled).apply());
