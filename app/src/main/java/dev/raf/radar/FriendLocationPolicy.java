@@ -6,6 +6,8 @@ final class FriendLocationPolicy {
   static final long POSITION_LIVE_MS = 60_000, POSITION_VISIBLE_MS = 15 * 60_000;
   static final long MOVING_SEND_MS = 10_000, STILL_SEND_MS = 30_000;
   private static final long FUTURE_TOLERANCE_MS = 5_000;
+  // Do not resurrect old offline positions from releases that did not erase them on opt-out.
+  static final long WITHDRAWAL_CUTOVER_MS = 1_797_221_901_000L; // 0.1.74-alpha publication
 
   private FriendLocationPolicy() {}
 
@@ -15,6 +17,11 @@ final class FriendLocationPolicy {
 
   static boolean recent(long timestamp,long now,long limit) {
     return timestamp>0&&timestamp>=now-limit&&timestamp<=now+FUTURE_TOLERANCE_MS;
+  }
+
+  static boolean showLastPosition(boolean confirmedAccount,boolean hasLocation,long observedAt,long now) {
+    if(!hasLocation||observedAt<=0||observedAt>now+FUTURE_TOLERANCE_MS)return false;
+    return (confirmedAccount&&observedAt>=WITHDRAWAL_CUTOVER_MS)||recent(observedAt,now,POSITION_VISIBLE_MS);
   }
 
   static boolean live(boolean offline,long seenAt,long observedAt,long now) {

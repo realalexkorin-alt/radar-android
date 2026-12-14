@@ -21,7 +21,7 @@ public class FriendMapTest {
       long now=System.currentTimeMillis();
       JSONObject state=new JSONObject().put("user",new JSONObject().put("id",1).put("name","Я"))
           .put("friends",new JSONArray().put(friend(2,"Рядом",now,now))
-              .put(friend(3,"Старая точка",now,now-970_000))
+              .put(friend(3,"Точка офлайн",now,now-90_000).put("offline",true))
               .put(new JSONObject().put("id",4).put("name","Без GPS").put("lastSeen",now).put("hasLocation",false)));
       AccountClient.transport=(body,token)->state;
       PresenceClient.cache(store,AccountClient.peers(state));
@@ -29,7 +29,10 @@ public class FriendMapTest {
         scenario.onActivity(a->{
           a.showFriends();
           assertTrue(hasDescription(a.friendsRows,"Рядом, В сети · GPS"));
-          assertTrue(hasDescription(a.friendsRows,"Старая точка, В сети · Координаты устарели"));
+          assertTrue(hasDescription(a.friendsRows,"Точка офлайн, Был в сети"));
+          PresenceClient.Peer offline=a.friends.stream().filter(p->p.id.equals("3")).findFirst().orElseThrow(AssertionError::new);
+          assertTrue(offline.mapVisible(now+4*60*60_000L));assertFalse(offline.liveOnMap(now));
+          assertTrue(offline.positionStatus(now).startsWith("Последняя точка: "));
           assertTrue(hasDescription(a.friendsRows,"Без GPS, В сети · Нет геопозиции"));
           a.friendsDialog.dismiss();
         });

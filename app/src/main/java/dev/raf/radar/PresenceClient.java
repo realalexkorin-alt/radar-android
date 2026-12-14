@@ -5,6 +5,10 @@ import android.os.*;
 import java.net.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -155,15 +159,23 @@ final class PresenceClient {
     }
     boolean fresh(){return !offline&&FriendLocationPolicy.recent(lastSeen,System.currentTimeMillis(),120_000);}
     boolean retained(){return privateAccount||FriendLocationPolicy.recent(lastSeen,System.currentTimeMillis(),7L*86400000);}
-    boolean mapVisible(long now){return hasLocation&&FriendLocationPolicy.recent(observedAt,now,FriendLocationPolicy.POSITION_VISIBLE_MS);}
+    boolean mapVisible(long now){return FriendLocationPolicy.showLastPosition(privateAccount,hasLocation,observedAt,now);}
     boolean liveOnMap(long now){return hasLocation&&FriendLocationPolicy.live(offline,lastSeen,observedAt,now);}
     String locationAge(){return ReadingAge.label(observedAt,System.currentTimeMillis());}
+    private static final DateTimeFormatter POINT_DATE = DateTimeFormatter.ofPattern("dd.MM HH:mm",Locale.ROOT);
+    private static final DateTimeFormatter POINT_DATE_WITH_YEAR = DateTimeFormatter.ofPattern("dd.MM.yy HH:mm",Locale.ROOT);
     String positionStatus(long now){
       if(!hasLocation)return "Нет геопозиции";
       if(!mapVisible(now))return "Координаты устарели";
-      long seconds=Math.max(0,(now-observedAt)/1000);
-      String age=seconds<60?seconds+" с":(seconds/60)+" мин";
-      return (liveOnMap(now)?"GPS ":"Где был: ")+age+" назад";
+      if(liveOnMap(now)){
+        long seconds=Math.max(0,(now-observedAt)/1000);
+        String age=seconds<60?seconds+" с":(seconds/60)+" мин";
+        return "GPS "+age+" назад";
+      }
+      ZoneId zone=ZoneId.systemDefault();
+      ZonedDateTime observed=Instant.ofEpochMilli(observedAt).atZone(zone);
+      int currentYear=Instant.ofEpochMilli(now).atZone(zone).getYear();
+      return "Последняя точка: "+(observed.getYear()==currentYear?POINT_DATE:POINT_DATE_WITH_YEAR).format(observed);
     }
     JSONObject json()throws JSONException{
       JSONObject out=new JSONObject().put("id",id).put("name",name).put("lastSeen",lastSeen).put("offline",offline).put("hasLocation",hasLocation).put("private",privateAccount);
